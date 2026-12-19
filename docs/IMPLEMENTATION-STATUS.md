@@ -35,6 +35,8 @@ An optional ChatGPT sign-in adapter is included. Its availability depends on the
 
 Not verified for 1.1: live AI models (every assistant test uses a mock provider), Firefox and WebKit, physical phones, native Windows and Linux. `live-sync.spec.js` "8 tabs" can fail on a busy machine: at a load average near 100 it failed 2 of 20 runs, with most of the eight tabs not yet past their first paint after 20 s, and it failed 5/5 on the untouched 1.0.1 source under load as well. The server's notice arrived on time in every measured run. Known limit, unchanged since 1.0.1: one tab owns the event stream and passes notices on, so the front tab can update late while that tab is starved in the background. Run the suite with `--workers=2` on a quiet machine.
 
+**1.1.1.** The sponsor dialog and its three Stripe links are replaced by one link to Ko-fi. Unit 249/249. Full Chromium and mobile Chrome run: 385 of 386 passed. The one failure, `runtime.spec.js` "다른 tab의 folder switch" (the notice in another tab did not appear within 5 s), is intermittent: 2 of 51 runs failed on this tree and 0 of 40 on v1.1.0. The change does not touch that code and the cause is not found; the server still rejects writes from a tab that holds the previous folder.
+
 ## Verification snapshot (1.0)
 
 | Check | Recorded result | Scope |

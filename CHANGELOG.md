@@ -2,6 +2,12 @@
 
 Each section is also the text of the matching GitHub release.
 
+## 1.1.1
+
+### Changed
+
+- **Set → Support and sponsor** now links to the [HIGHSOUL STUDIO Ko-fi page](https://ko-fi.com/highsoulstudio), where you choose the amount. The Stripe payment links and the three fixed steps are gone.
+
 ## 1.1.0
 
 **A friendlier TOODDAE:** a first-run tour, reminders you see on the screen, an assistant that gets more done, and notes in sections. Everything is available in English, 한국어, 日本語 and 中文.

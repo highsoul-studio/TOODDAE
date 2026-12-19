@@ -271,23 +271,9 @@
 .notes-list {padding:2px 2px 52px;margin:0 -2px -26px;scrollbar-width:none;}
 .notes-list::-webkit-scrollbar {display:none;}
 @media(min-width:701px){.notes-list {padding:2px 26px 52px;margin:0 -26px -26px;}}
-/* キャラクターを置く場所 (後援モーダル・状態/通知ダイアログの見出し・空状態) */
+/* キャラクターを置く場所 (状態/通知ダイアログの見出し・空状態) */
 .dlg-head {display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);}.dlg-head h2 {margin:0;}.dlg-head__mascot {flex:none;margin:-8px -6px -8px 0;}
 .empty--hs {display:flex;align-items:center;justify-content:center;gap:var(--s-3);text-align:left;}.empty--hs > div {min-width:0;}
-.sponsor-dialog {width:min(560px,calc(100vw - var(--s-6)));}.sponsor-form {min-width:0;max-width:100%;box-sizing:border-box;}
-.sponsor-tiers {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-3);margin-top:var(--s-3);}
-.sponsor-tier {position:relative;display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:flex-end;gap:var(--s-1);padding:var(--s-3) var(--s-2);border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--n-3);color:var(--text-1);text-align:center;cursor:pointer;transition:background var(--t-fast),border-color var(--t-fast),box-shadow var(--t-fast);}
-.sponsor-tier input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;}
-.sponsor-tier:hover {background:var(--n-4);}
-.sponsor-tier:has(input:checked) {border-color:var(--accent);background:var(--accent-wash);}
-.sponsor-tier:has(input:focus-visible) {box-shadow:0 0 0 3px var(--accent-wash);}
-.sponsor-tier__mascot {pointer-events:none;}
-.sponsor-tier__step {color:var(--text-3);font-size:var(--fs-xs);}
-.sponsor-tier__name {font-size:var(--fs-sm);}
-.sponsor-tier__amount {font-size:var(--fs-md);font-weight:600;font-variant-numeric:tabular-nums;}
-.sponsor-note,.sponsor-thanks {margin:var(--s-3) 0 0;font-size:var(--fs-sm);}.sponsor-thanks {color:var(--accent-text);font-weight:600;}
-@media(max-width:480px){.sponsor-tiers {grid-template-columns:minmax(0,1fr);}.sponsor-tier {flex-direction:row;justify-content:flex-start;gap:var(--s-3);text-align:left;}.sponsor-tier__amount {margin-left:auto;}}
-@media(prefers-reduced-motion:reduce){.sponsor-tier {transition:none;}}
 
 /* ---------- Set: 左にセクションのナビ、右に本文。どのセクションも「題 + 1 行の説明 + 中身」の同じ形 ---------- */
 .set-layout {display:grid;grid-template-columns:184px minmax(0,1fr);gap:var(--s-6);align-items:start;}
