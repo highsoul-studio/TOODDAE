@@ -109,8 +109,9 @@ test.describe('観点: UI labels, visible placement notices, and saved-key prese
     await delayed.started;
     await pages.keyField.fill('test-newer-draft');
     delayed.release();
-    await expect(pages.keyField).toHaveValue('test-newer-draft');
+    // 案内文が変わる = 遅れた応答を処理し終えた。値はそのあとで確かめる (前に見ると、まだ何も起きていない)
     await expect(pages.keyField).toHaveAttribute('placeholder', '키가 설정되어 있습니다. 변경하려면 새 키를 입력하세요.');
+    await expect(pages.keyField).toHaveValue('test-newer-draft');
 
     await pages.keySave.click();
     await expect(pages.keyField).toHaveValue('');

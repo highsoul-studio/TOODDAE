@@ -28,7 +28,10 @@ for(const kind of ['model','provider','effort','consent','test'])for(const phase
 
 test('S2 delayed settings snapshot cannot dispatch old Organize after model change and fresh Test',async({page,vault})=>{
   const {pages,mock}=await ready(page,vault);const gate=await pages.delaySettingsSnapshot();
-  try{const calls=mock.calls.length;await pages.beginOrganize();await gate.started;await pages.publishAiPayload(await pages.setSettings({ai:{models:{deepseek:'new-model'}}}));await pages.testAiConnection();gate.release();await expect(page.getByTestId('write-organize')).toBeEnabled();await expect(pages.proposal).toBeHidden();expect(mock.calls).toHaveLength(calls+1);}finally{gate.release();await mock.close();}
+  try{const calls=mock.calls.length;
+    // 画面の裏で走る別の設定読み込みを先に起こす。これだけを止めると、Organize の依頼は変更前に正しく出てしまい検査にならない
+    await pages.publishAiPayload(await pages.getSettings());await gate.started;
+    await pages.beginOrganize();await gate.held(2);await pages.publishAiPayload(await pages.setSettings({ai:{models:{deepseek:'new-model'}}}));await pages.testAiConnection();gate.release();await expect(page.getByTestId('write-organize')).toBeEnabled();await expect(pages.proposal).toBeHidden();expect(mock.calls).toHaveLength(calls+1);}finally{gate.release();await mock.close();}
 });
 
 test('S2 appearance-only save preserves valid proposal Apply and Undo; ordinary autosave survives consent off',async({page,vault})=>{

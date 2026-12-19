@@ -24,15 +24,20 @@ test.describe('観点: Obsidian 側の編集が、再読み込みなしで画面
   });
 
   test('パターン: タブを 8 つ開いても fetch が詰まらず、変更が他のタブにも届く (SSE は全タブで 1 本)', async ({ dayline, vault, page }) => {
+    test.slow(); // 8 タブは重い。守りたいのは「ずっと詰まったままにならない」ことで、何秒で届くかではない
+    const arrives = { timeout: 20_000 };
     const title = '他のタブから見える変更';
     const tabs = [];
     for (let i = 0; i < 7; i++) { const tab = await page.context().newPage(); await tab.goto('/'); tabs.push(tab); }
     const last = tabs.at(-1);
     // 接続が詰まっていれば、最後のタブの取得はここで返らない
-    await expect(last.getByTestId('progress')).toBeVisible();
+    await expect(last.getByTestId('progress')).toBeVisible(arrives);
     vault.editNote((s) => s.replace('## 今日のタスク\n', `## 今日のタスク\n- [ ] ${title} ⏳ ${vault.today} 📅 ${vault.today}\n`));
-    await expect(last.getByTestId('task').filter({ hasText: title })).toBeVisible();
-    await expect(dayline.task(title)).toBeVisible();
+    await expect(last.getByTestId('task').filter({ hasText: title })).toBeVisible(arrives); // 通知は、SSE を持つ背面のタブを経由して届く
+    // 背面のタブはブラウザが優先度を下げるので、混んだ機械では描くまで数秒かかる。見るタブを前に出してから確かめる (visibilitychange は起きない = 通知の中継は確かめたまま)
+    await page.bringToFront();
+    await expect(dayline.task(title)).toBeVisible(arrives);
+    await last.bringToFront();
     await last.getByTestId('task-check').first().click();
     await expect(last.getByTestId('task-check').first()).toBeChecked();
   });

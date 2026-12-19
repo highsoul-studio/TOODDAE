@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as V from './lib/vault.js';
 import { AiError, completionFor, listModels, organize, ping } from './lib/ai.js';
-import { NoteConflict, createNote, deleteNote, listHistory, noteIdentity, searchNotes, readNote, restoreHistory, writeNote } from './lib/notes.js';
+import { NoteConflict, createNote, deleteNote, listHistory, noteIdentity, searchNotes, readNote, restoreHistory, writeNote, sectionOp as noteSectionOp, readSections as readNoteSections } from './lib/notes.js';
 import { home, getKey, keyInfo, setKey } from './lib/secrets.js';
 import { PROVIDERS, SETTINGS_FILE, bootPayload, readSettings, updateSettings, previewSettings, validatePatch } from './lib/settings.js';
 import { PROVIDER_INFO } from './public/providers.js';
@@ -51,7 +51,7 @@ const send = (res, code, body, type = 'application/json') => {
 };
 
 // 本文の上限 (バイト)。ノートの保存と整形だけ大きい
-const LIMITS = { '/api/write/save': 1_300_000, '/api/write/organize': 400_000 };
+const LIMITS = { '/api/write/save': 1_300_000, '/api/write/organize': 400_000, '/api/assistant/run': 262_144 };
 async function readJson(req, limit = 65536) {
   const chunks = [];
   let n = 0;
@@ -101,7 +101,7 @@ async function connectionFor(ctx, settings, { refresh = true } = {}) {
       else {
         const info = await subscriptions.status(p, mode);
         if (!info.connected) throw new subscriptions.SubscriptionError(info.reason || 'not-connected', 403);
-        identity = p === 'openai' ? `openai:${info.accountId}:${info.credentialVersion}` : `claude:${info.accountId || 'connected'}`;
+        identity = `openai:${info.accountId}:${info.credentialVersion}`;
         credentialReady = true;
       }
     }
@@ -168,7 +168,8 @@ const ACTIONS = {
     if (!a.ready) throw new AiError('test-required');
     if (!['openai', 'anthropic', 'deepseek', 'gemini'].includes(a.settings.ai.provider)) throw new AiError('unsupported-provider');
     const { today, timezone } = V.dateContext();
-    return assistantRequests(b.requestId, [c.rootId, a.fingerprint], b.message, async () => {
+    const history = Array.isArray(b.history) ? b.history : [];
+    return assistantRequests(b.requestId, [c.rootId, a.fingerprint], JSON.stringify([b.message, history, b.prefs ?? null]), async () => {
       const guard = async () => {
         if (READONLY) throw new RuntimeError('read-only', 403);
         if (active !== c || switching) throw new RuntimeError('root-changed');
@@ -177,7 +178,7 @@ const ACTIONS = {
         if (revision !== c.ai.revision || current.fingerprint !== a.fingerprint || !current.ready) throw new AiError('settings-changed');
       };
       const sections = await assistantSections(c.root, today), items = await assistantItems(c.root, today);
-      const result = await runAssistant({ root: c.root, today, timezone, message: b.message, settings: a.settings, key: a.key, guard, sections, items, ...(a.mode === 'apikey' ? {} : { turn: args => subscriptions.turn({ ...args, expectedIdentity: a.credentialIdentity }) }) });
+      const result = await runAssistant({ root: c.root, today, timezone, message: b.message, history, prefs: b.prefs ?? null, settings: a.settings, key: a.key, guard, sections, items, ...(a.mode === 'apikey' ? {} : { timeoutMs: 300_000, turn: args => subscriptions.turn({ ...args, expectedIdentity: a.credentialIdentity }) }) });
       if (authFailed(result.error)) { invalidateAI(c); broadcast('ai-status', { rootId: c.rootId }); }
       return { ...result, requestId: b.requestId };
     });
@@ -251,6 +252,7 @@ const ACTIONS = {
     return deleteNote(c.root, b, b.base);
   },
   '/api/write/restore': (c, b) => restoreHistory(c.root, b, b.id, b.base),
+  '/api/write/section': (c, b) => noteSectionOp(c.root, b),
   '/api/runtime/reveal': async (c, b) => {
     if (Object.keys(b).length) throw new V.BadInput('empty object expected');
     return revealFolder(c.root);
@@ -294,7 +296,7 @@ const ACTIONS = {
   },
 };
 const authProvider = b => {
-  if (!['openai', 'anthropic'].includes(b.provider)) throw new V.BadInput('bad auth provider');
+  if (b.provider !== 'openai') throw new V.BadInput('bad auth provider');
   return b.provider;
 };
 const ADMIN = {
@@ -468,8 +470,8 @@ const server = http.createServer(async (req, res) => {
       let data;
       if (pathname === '/api/state') data = await state(ctx);
       else if (pathname === '/api/settings') data = await settingsPayload(ctx);
-      else if (pathname === '/api/write/notes') data = { today: V.localDate(), ...await searchNotes(ctx.root, { q: url.searchParams.get('q') ?? '', limit: url.searchParams.get('limit') ?? 120, cursor: url.searchParams.get('cursor') ?? '' }) };
-      else if (pathname === '/api/write/note') data = await readNote(ctx.root, Object.fromEntries(url.searchParams));
+      else if (pathname === '/api/write/notes') data = { today: V.localDate(), ...await searchNotes(ctx.root, { q: url.searchParams.get('q') ?? '', limit: url.searchParams.get('limit') ?? 120, cursor: url.searchParams.get('cursor') ?? '', section: url.searchParams.get('section') ?? '' }) };
+      else if (pathname === '/api/write/note') { data = await readNote(ctx.root, Object.fromEntries(url.searchParams)); data.section = (await readNoteSections(ctx.root)).notes[data.noteId] ?? ''; }
       else if (pathname === '/api/write/history') data = { versions: await listHistory(ctx.root, Object.fromEntries(url.searchParams)) };
       else return send(res, 404, { error: 'not found' });
       checkContext(req, ctx);

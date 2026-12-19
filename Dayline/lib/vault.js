@@ -22,6 +22,26 @@ export class BadInput extends Error {}
 const PRIORITY = { '🔺': 'highest', '⏫': 'high', '🔼': 'medium', '🔽': 'low', '⏬': 'lowest' };
 const PRIO_EMOJI = Object.fromEntries(Object.entries(PRIORITY).map(([e, p]) => [p, e]));
 const PRIO_RANK = { highest: 0, high: 1, medium: 2, low: 4, lowest: 5 }; // 未設定は 3
+// お知らせの出し方を項目ごとに決める印: 🔔 modal / 🔔 corner 5m / 🔔 15m / 🔔 off。無ければ Set の既定に従う。
+// style = 画面のどこに出すか (banner 上の帯 / corner 右下のカード / modal 中央のダイアログ / off 知らせない)、Nm = 何分前から (0–60)
+export const REMIND_STYLES = ['banner', 'corner', 'modal', 'off'];
+// 題名の後ろ (行末・🔁・#タグ の前) にある、中身つきの印だけを読む。「🔔 off-site」「🔔 15m run」のような題名の言葉は削らない
+const REMIND_RE = /🔔\uFE0F?[ \t]*(?:(banner|corner|modal|off)(?:[ \t]+(\d{1,2})m)?|(\d{1,2})m)(?=\s*(?:$|🔁)|\s+#\S)/u;
+// 文字列 ('modal 5m') でも { style, lead } でも受け、ファイルに書く形 ('modal 5m' / 'off' / '15m') にそろえる。'' = 上書きなし
+export function normRemind(value) {
+  let style = '', lead = null;
+  if (value && typeof value === 'object') { style = value.style ?? ''; lead = value.lead ?? null; }
+  else {
+    const m = String(value ?? '').trim().match(/^(banner|corner|modal|off|default)?\s*(?:(\d{1,2})m?)?$/);
+    if (!m) throw new BadInput('bad reminder');
+    style = m[1] ?? ''; lead = m[2] == null ? null : Number(m[2]);
+  }
+  if (style === 'default') style = '';
+  if (style && !REMIND_STYLES.includes(style)) throw new BadInput('bad reminder');
+  if (lead !== null && lead !== '' && !(Number.isInteger(Number(lead)) && Number(lead) >= 0 && Number(lead) <= 60)) throw new BadInput('bad reminder');
+  if (style === 'off') return 'off';
+  return [style, lead === null || lead === '' ? '' : `${Number(lead)}m`].filter(Boolean).join(' ');
+}
 const DATE_TOKENS = [['start', '🛫'], ['scheduled', '⏳'], ['due', '📅'], ['created', '➕'], ['doneDate', '✅'], ['cancelledDate', '❌']];
 
 export const DEFAULT_TEMPLATE = `---
@@ -80,6 +100,12 @@ function parseMeta(body) {
       rest = rest.replace(re, ' ');
     }
   }
+  const rem = rest.match(REMIND_RE);
+  if (rem) { // 🔔 だけ (中身なし) は本文のまま
+    const lead = rem[2] ?? rem[3];
+    f.remind = normRemind({ style: rem[1], lead: lead == null ? null : Math.min(60, Number(lead)) });
+    rest = rest.replace(REMIND_RE, ' ');
+  }
   const rec = rest.match(/🔁\uFE0F?\s*(.*)$/u);
   if (rec) {
     f.recurrence = rec[1].trim();
@@ -90,6 +116,7 @@ function parseMeta(body) {
 
 function serialize(text, f) {
   const parts = [text];
+  if (f.remind) parts.push(`🔔 ${f.remind}`); // Tasks プラグインは行末から印を読み、知らないものに当たると止まる。優先度より前に置く
   if (f.priority) parts.push(PRIO_EMOJI[f.priority]);
   if (f.recurrence) parts.push(`🔁 ${f.recurrence}`);
   for (const [key, emo] of DATE_TOKENS) if (f[key]) parts.push(`${emo} ${f[key]}`);
@@ -782,7 +809,7 @@ function rebuild(raw, { status, text, patch = {} }) {
 const isDaily = (file) => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/.test(file);
 
 // start / scheduled / due / priority / section / memo は undefined = そのまま、'' = 消す (section '' = セクションなし)。
-export async function edit(root, ref, { text, start, scheduled, due, priority, section, memo }) {
+export async function edit(root, ref, { text, start, scheduled, due, priority, section, memo, remind }) {
   const t = cleanText(text);
   if (!t) throw new BadInput('empty');
   checkRef(ref);
@@ -791,6 +818,7 @@ export async function edit(root, ref, { text, start, scheduled, due, priority, s
   if (scheduled !== undefined) patch.scheduled = scheduled ? checkDate(scheduled) : '';
   if (due !== undefined) patch.due = due ? checkDate(due) : '';
   if (priority !== undefined) patch.priority = priority ? checkPrio(priority) : '';
+  if (remind !== undefined) patch.remind = normRemind(remind); // '' = Set の既定に戻す
   const next = rebuild(ref.raw, { text: t, patch }); // 画面が見ていた行から組み立てる (実ファイルとの一致は mutateLine が確認)
   const g = parseMeta(matchTask(next)[4]).f;
   validateTaskSpan(parseMeta(matchTask(next)[4]).text, g, ref.file.match(/^Daily\/(\d{4}-\d{2}-\d{2})\.md$/)?.[1]);
@@ -807,7 +835,7 @@ export async function edit(root, ref, { text, start, scheduled, due, priority, s
 
 // ルーティン項目の編集。今日の行の本文・セクションと、Templates/Daily.md 側の定義 (本文・繰り返し・セクション) を更新する。
 // repeat 省略 = 繰り返しは変えない / {type:'once'} = 今日だけ (テンプレートに書かない)。変更は明日以降の日次ノートから効く。
-export async function editRoutine(root, ref, { text, repeat, section, memo }) {
+export async function editRoutine(root, ref, { text, repeat, section, memo, remind }) {
   const parsed = parseMeta(cleanText(text));
   const t = parsed.text;
   if (!t) throw new BadInput('empty');
@@ -817,13 +845,14 @@ export async function editRoutine(root, ref, { text, repeat, section, memo }) {
   const sec = section === undefined ? undefined : cleanSection(section);
   const old = parseMeta(matchTask(ref.raw)[4]);
   const textChanged = t !== old.text;
+  const extra = remind === undefined ? {} : { remind: normRemind(remind) }; // お知らせの印は、今日の行とテンプレートの定義の両方に書く
   const group = rule ? await groupAt(root, ref) : ''; // テンプレートに無い項目へ繰り返しを付けるとき、今のセクションで追加する
   let raw = ref.raw;
-  if (sec !== undefined) raw = await moveLine(root, ref, rebuild(ref.raw, { text: t, patch: { recurrence: '' } }), 'routine', sec, memo);
-  else if (textChanged || old.f.recurrence || memo !== undefined) {
-    raw = await mutateLine(root, ref, (r) => rebuild(r, { text: t, patch: { recurrence: '' } }), memo); // ノート内の 🔁 は外す
+  if (sec !== undefined) raw = await moveLine(root, ref, rebuild(ref.raw, { text: t, patch: { recurrence: '', ...extra } }), 'routine', sec, memo);
+  else if (textChanged || old.f.recurrence || memo !== undefined || remind !== undefined) {
+    raw = await mutateLine(root, ref, (r) => rebuild(r, { text: t, patch: { recurrence: '', ...extra } }), memo); // ノート内の 🔁 は外す
   }
-  if (rule?.type !== 'once' && (rule || textChanged || sec !== undefined || memo !== undefined)) await upsertTemplateRoutine(root, old.text, t, rule, sec, group, memo);
+  if (rule?.type !== 'once' && (rule || textChanged || sec !== undefined || memo !== undefined || remind !== undefined)) await upsertTemplateRoutine(root, old.text, t, rule, sec, group, memo, { extra });
   return { raw };
 }
 
@@ -836,20 +865,20 @@ async function groupAt(root, ref) {
   }
 }
 
-async function upsertTemplateRoutine(root, oldText, newText, rule, section, fallback = '', memo, { onlyNew = false } = {}) {
+async function upsertTemplateRoutine(root, oldText, newText, rule, section, fallback = '', memo, { onlyNew = false, extra = {} } = {}) {
   const token = rule ? formatRule(rule) : undefined; // undefined = 今の規則を保つ
   await editFile(root, await ensureTemplate(root), (lines) => {
     const hit = parseTasks(lines.join('\n'), TEMPLATE_FILE).find((x) => x.kind === 'routine' && x.text === oldText);
     if (hit) {
       if (onlyNew) throw new BadInput('exists');
-      const next = rebuild(hit.raw, { text: newText, patch: token === undefined ? {} : { recurrence: token } });
+      const next = rebuild(hit.raw, { text: newText, patch: { ...(token === undefined ? {} : { recurrence: token }), ...extra } });
       const n = contCount(lines, hit.line);
       const old = lines.splice(hit.line, 1 + subCount(lines, hit.line)).slice(1); // 今のメモ・入れ子の項目
       const keep = memo === undefined ? old : [...memoLines(next, memo), ...old.slice(n)]; // メモは undefined = 今のまま
       if (section !== undefined && (hit.group ?? '') !== section) insertIn(lines, 'routine', section, [next, ...keep]);
       else lines.splice(hit.line, 0, next, ...keep);
     } else if (rule) {
-      const raw = `- [ ] ${serialize(newText, token ? { recurrence: token } : {})}`;
+      const raw = `- [ ] ${serialize(newText, { ...(extra.remind ? { remind: extra.remind } : {}), ...(token ? { recurrence: token } : {}) })}`;
       insertIn(lines, 'routine', section ?? fallback, [raw, ...memoLines(raw, memo)]); // テンプレートに無い項目は (今のセクションで) 追加
     }
   });
@@ -875,15 +904,16 @@ export async function deleteRoutine(root, ref) {
 }
 
 // ルーティンを新規追加。テンプレートに書き (once 以外)、今日が該当日なら今日のノートにも入れる。
-export async function addRoutine(root, today, { text, repeat, section, memo }, { onlyNew = false } = {}) {
+export async function addRoutine(root, today, { text, repeat, section, memo, remind }, { onlyNew = false } = {}) {
   const parsed = parseMeta(cleanText(text));
   const t = parsed.text; // 日付や 🔁 はルーティンでは使わない
   if (!t) throw new BadInput('empty');
   validateRoutineTime(t, parsed.f);
   const rule = normRepeat(repeat ?? { type: 'daily' });
   const sec = cleanSection(section);
-  const raw = `- [ ] ${t}`;
-  if (rule.type !== 'once') await upsertTemplateRoutine(root, t, t, rule, sec, '', memo, { onlyNew });
+  const mark = remind ? normRemind(remind) : parsed.f.remind ?? ''; // 本文に書いた 🔔 も拾う
+  const raw = `- [ ] ${serialize(t, mark ? { remind: mark } : {})}`;
+  if (rule.type !== 'once') await upsertTemplateRoutine(root, t, t, rule, sec, '', memo, { onlyNew, extra: mark ? { remind: mark } : {} });
   if (rule.type !== 'once' && !ruleMatches(rule, today)) return { file: TEMPLATE_FILE, raw, later: true }; // 今日は出ない日
   const file = await ensureDaily(root, today); // テンプレート更新後に作られた場合は既に入っている
   await editFile(root, file, (lines) => {
@@ -1049,7 +1079,7 @@ async function appendInbox(root, line) {
   });
 }
 
-export async function add(root, today, { text, start, scheduled, due, priority, section, memo }) {
+export async function add(root, today, { text, start, scheduled, due, priority, section, memo, remind }) {
   const parsed = parseMeta(cleanText(text)); // 本文に直接 ⏳ 📅 ⏫ を書いても拾う
   if (!parsed.text) throw new BadInput('empty');
   const f = { ...parsed.f };
@@ -1057,6 +1087,8 @@ export async function add(root, today, { text, start, scheduled, due, priority, 
   if (scheduled) f.scheduled = checkDate(scheduled);
   if (due) f.due = checkDate(due);
   if (priority) f.priority = checkPrio(priority);
+  if (remind) f.remind = normRemind(remind);
+  if (!f.remind) delete f.remind;
   validateTaskSpan(parsed.text, f);
   const raw = `- [ ] ${serialize(parsed.text, f)}`;
   const block = [raw, ...memoLines(raw, memo)];

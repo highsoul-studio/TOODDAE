@@ -1,6 +1,6 @@
 ---
 name: dayline-vault
-description: "Operate on the user's personal task-manager data (Dayline app + its Obsidian vault, default ~/TASK-Manager): add / move / convert / edit / delete tasks, routines, sections and memos, set routine times and end dates, summarize today's state. Use for requests like 오늘 할 일로 옮겨줘, 루틴 만들어/수정/삭제/종료일, 섹션 추가, 메모 달아줘, 오늘 뭐 남았어, タスク・ルーティンを移して, or anything about the content of the task dashboard. Goes through the app's API with confirmation + backup; never hand-edits the markdown."
+description: "Operate on the user's personal task-manager data (Dayline app + its Obsidian vault, default ~/TOODDAE/default): add / move / convert / edit / delete tasks, routines, sections and memos, set routine times and end dates, summarize today's state. Use for requests like 오늘 할 일로 옮겨줘, 루틴 만들어/수정/삭제/종료일, 섹션 추가, 메모 달아줘, 오늘 뭐 남았어, タスク・ルーティンを移して, or anything about the content of the task dashboard. Goes through the app's API with confirmation + backup; never hand-edits the markdown."
 ---
 
 # Dayline vault operations

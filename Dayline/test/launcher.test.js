@@ -8,7 +8,7 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { launch, defaults } from '../scripts/launch.mjs';
-import { packageMac } from '../scripts/package-macos.mjs';
+import { packageMac, stableNode } from '../scripts/package-macos.mjs';
 const run = promisify(execFile);
 async function freePort() { const s = http.createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r)); const port = s.address().port; await new Promise(r => s.close(r)); return port; }
 async function stop(pid) {
@@ -48,6 +48,16 @@ test('local app starts, reuses and restores persisted folder; no credentials inh
     if (secret === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = secret;
     if (pid) await stop(pid); await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test('パッケージは版ごとの Node の実体ではなく、更新後も残る固定のリンクを記録する', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'tooddae-node-')));
+  try {
+    const [v1, v2, link] = ['Cellar-1', 'Cellar-2', 'node'].map(name => path.join(root, name));
+    await fs.writeFile(v1, ''); await fs.writeFile(v2, ''); await fs.symlink(v1, link);
+    assert.equal(await stableNode(v1, [path.join(root, 'none'), link]), link);
+    assert.equal(await stableNode(v2, [link]), v2, '別の Node を指すリンクは使わない');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
 test('launcher never replaces an unrelated occupied port; missing Node gives a useful failure', async () => {

@@ -1,4 +1,4 @@
-// 一時 vault の組み立てと読み出し。テストはここの一時 vault だけを使い、実際の vault (~/TASK-Manager) には絶対に触れない。
+// 一時 vault の組み立てと読み出し。テストはここの一時 vault だけを使い、実際の vault (既定は ~/TOODDAE/default) には絶対に触れない。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,9 +6,9 @@ import * as V from '../../../lib/vault.js';
 
 export class Vault {
   constructor(root) {
-    const real = path.join(os.homedir(), 'TASK-Manager');
+    const real = ['TOODDAE', 'TASK-Manager'].map((name) => path.join(os.homedir(), name)); // 既定の vault (~/TOODDAE/default) と、以前の既定
     const tmp = fs.realpathSync(os.tmpdir());
-    if (!(fs.realpathSync(root) === tmp || fs.realpathSync(root).startsWith(tmp + path.sep)) || path.resolve(root) === real) throw new Error(`一時 vault 以外は使えません: ${root}`);
+    if (!(fs.realpathSync(root) === tmp || fs.realpathSync(root).startsWith(tmp + path.sep)) || real.some((dir) => path.resolve(root) === dir || path.resolve(root).startsWith(dir + path.sep))) throw new Error(`一時 vault 以外は使えません: ${root}`);
     this.root = root;
     // 書き換えると、サーバの監視 (fs.watch → SSE) が少し遅れて「変更あり」を送り、開いているページは作り直される。
     // dirty = まだその通知を待っていない書き込みがある。settle は fixtures.js がサーバにつないで差し込む (待つ: 通知が来て、静かになるまで)

@@ -12,7 +12,7 @@ node scripts/dl.mjs state    # compact overview via the API; also: find / get / 
 
 | env | default | meaning |
 |---|---|---|
-| `VAULT` | `~/TASK-Manager` | vault folder |
+| `VAULT` | `~/TOODDAE/default` | vault folder |
 | `PORT` | `4317` | |
 | `READONLY=1` | off | view only (all writes return 403) |
 | `INPLACE=1` | off | write files in place instead of temp+rename (fallback if Obsidian ever fails to refresh an open note) |
@@ -25,10 +25,13 @@ node scripts/dl.mjs state    # compact overview via the API; also: find / get / 
 - **Set** stores preferences in `Set/Settings.md`: light/dark background and accent previews, custom country/time controls, automatic light between sunrise and sunset, and a manual override until the next boundary. Color-only transitions leave live controls clickable and respect reduced motion.
 - Settings sync through the vault; API keys stay outside it in `DAYLINE_HOME/secrets.json` (default `~/.dayline`, mode 0600). The browser receives only key presence/source/hints, not the value. Model IDs remain user-editable and have not been verified against real provider catalogs.
 - Both AI connection testing and note organization require destination consent. Consent is remembered for each effective root/provider/auth destination and returns when that same connection is selected again; changing a model or effort still invalidates the Test proof. The UI offers Anthropic, OpenAI, Gemini and DeepSeek; legacy custom destinations remain readable for compatibility but are not offered for new setup. Provider model catalogs load automatically only after saved settings are current, while the picker can explicitly refresh and the model field stays editable. Verified model families expose provider-specific reasoning effort beside the model; unknown/manual models omit that control rather than guessing support. Note content is sent only after submitting Test or the Write Organize popover; optional Organize instructions are a separate explicit user field and do not become note source text.
-- OpenAI can use either a saved API key or the official Sign in with ChatGPT local-app flow. OAuth credentials and account registrations stay in the private runtime home outside the notes folder; no token paste field is exposed. Claude subscription mode runs only when the private Claude CLI profile explicitly reports first-party `claude.ai` authentication and a personal `pro` or `max` subscription. Missing or organization-plan metadata fails closed as `personal-plan-unverified`; Anthropic API-key mode remains available. The adapter also rejects detected managed-policy sources instead of bypassing them. Changing authentication mode or account invalidates the prior connection proof without deleting saved API keys.
+- OpenAI can use either a saved API key or the official Sign in with ChatGPT local-app flow. OAuth credentials and account registrations stay in the private runtime home outside the notes folder; no token paste field is exposed. Anthropic connects with an API key only: its terms do not let a third-party app use a Claude plan sign-in or token, so Set points Max, Ultra and Team subscribers to the API credits in their plan. A `claudeCode` mode saved by 1.0.1 falls back to the API key. Changing authentication mode or account invalidates the prior connection proof without deleting saved API keys.
 - `READONLY=1` blocks note/settings/key writes, network AI routes and restart. POSTs require exact same-origin Origin and JSON objects. Existing symlink escapes, stale hashes, invalid dates/paths and oversized requests/notes are rejected. A trusted local OS/process environment is still required; this is not a sandbox against malicious same-user processes.
 - Folder status distinguishes only evidence-backed local, drive, or unknown roots. “Drive” means the path appears to be on a mounted/sync root; it does not claim successful cloud synchronization. Rename folders in the OS file manager, then reconnect them from TOODDAE.
 - Use the parent isolated workspace demo/test scripts for validation. Never run the real-vault verifier or install/restart a service merely because local tests passed.
+
+- **Reminders** (Set > Reminders) apply to timed items while a TOODDAE tab is open: a bar at the top, a card at the bottom right or a window in the centre, plus optional system notification and chime, 5 / 10 / 15 / 30 minutes ahead. Each item can override the style and lead time in its dialog.
+- **Write sections** group notes without touching the note files (the map is `.dayline/write-sections.json`). Set > Write turns the daily note offered for today on or off.
 
 ## Write identity, search and section order
 
@@ -65,7 +68,7 @@ A TOODDAE folder is an ordinary folder of Markdown files; no editor plugin or cl
 ## Vault conventions
 
 ```
-TASK-Manager/
+<vault folder>/        default ~/TOODDAE/default
   Daily/YYYY-MM-DD.md   created from Templates/Daily.md (the app and Obsidian's Daily notes use the same file)
   Templates/Daily.md    placeholders: {{date}} {{title}} {{time}} {{date:YYYY-MM-DD}}; also the definition of routines + sections
   Inbox.md              undated / future tasks
@@ -77,6 +80,7 @@ TASK-Manager/
 - Task syntax is the Obsidian Tasks plugin format: `- [ ] text ⏫ ⏳ 2026-10-07 📅 2026-10-09 🔁 every week`, done = `[x] … ✅ date`, cancelled = `[-] … ❌ date`. **開始日 = ⏳, 締切日 = 📅.**
 - **Where a new task goes** (decided by its dates): start ≤ today (or only a due date ≤ today) → today's note; both dates empty or in the future → `Inbox.md`. The add dialog and the quick-add box default both dates to today. Clearing both dates of a task in a daily note moves it to the Inbox.
 - A leading time in the text — `14:00` (start only), `12:00-12:15` (range) or `〜12:00` (**end only = a deadline time**; `~` and `～` work too) — is edited in the dialog's start/end time fields and puts the item on the Day line; a time elsewhere in the text works too (the dialog picks the first one, the same as the list, and writes it to the front when saved; unchanged items keep their text as is). Tasks and routines may have a start only, an end only, both, or no time. The AI assistant is told to write times at the front, and the server moves a trailing time to the front (`leadTime`). Reverse/equal ranges are rejected unless the explicit due date is after the explicit/implicit start date (`23:00` Oct 6 → `01:00` Oct 7 is valid). The Day line draws only the interval intersecting the displayed day and labels intervals continued from/to another day. An end-only item appears on its deadline date, occupies the hour before that deadline, and its notification also follows that date.
+- **Reminder** of one item: `🔔 [banner|corner|modal|off] [Nm]` on the task or routine line, for example `🔔 modal 5m`, `🔔 15m` or `🔔 off` (0 to 60 minutes). It goes after the title; the app writes it before the priority and dates. Without it the Set values apply. A bare `🔔`, or one followed by other words (`🔔 off-site meeting`), is ordinary text.
 - **Memo**: indented lines directly under a task line (what Obsidian's Shift+Enter or a nested bullet gives you). The list shows up to 3 lines under the title; the add/edit dialog edits all of it (⌘/Ctrl+Enter saves).
 
   ```
@@ -130,10 +134,10 @@ mkdir -p ~/.claude/skills && ln -sfn "$PWD"/.claude/skills/dayline-* ~/.claude/s
 ## Setting up on another machine
 
 1. Install **Node.js 20+** (22 recommended): <https://nodejs.org>, or `brew install node` / `nvm install 22` / `mise use node@22`. Check with `node -v`.
-2. Unpack the archive and enter the folder: `unzip TOODDAE-1.0.1.zip && cd TOODDAE` (Windows: right-click → Extract All).
+2. Unpack the archive and enter the folder: `unzip TOODDAE-1.1.0.zip && cd TOODDAE-1.1.0/Dayline` (Windows: right-click → Extract All).
 3. Choose a vault — the folder that holds `Daily/`, `Templates/` and `Inbox.md` (**the vault is not part of the package**):
    - an existing vault (Obsidian Sync, iCloud, a cloud drive or USB copy): `VAULT=/path/to/vault npm start` — Windows PowerShell: `$env:VAULT = 'C:\path\to\vault'; npm start`
-   - or start fresh: create an empty folder `~/TASK-Manager` (or any folder + `VAULT=`), then `npm start`. The first run creates today's note from the built-in default template (`DEFAULT_TEMPLATE` in `lib/vault.js`, with a few sample routines — edit or delete them in the dashboard; `Templates/Daily.md` is written when you first change a routine).
+   - or start fresh: use the default folder `~/TOODDAE/default` (or any folder + `VAULT=`), then `npm start`. The first run creates today's note from the built-in default template (`DEFAULT_TEMPLATE` in `lib/vault.js`, structure only, with no sample items; `Templates/Daily.md` is written when you first add a routine or section).
 4. Open <http://localhost:4317>. Language and theme buttons are in the top bar.
 5. Develop: `npm test`; `npm run e2e:install` once (downloads Chromium / Firefox / WebKit, ≈ 600 MB) and then `npm run e2e`. Start `claude` in this folder — `CLAUDE.md` and the three project skills in `.claude/skills/` are picked up automatically (link them into `~/.claude/skills/` to use them from other folders, see above). `git init` is recommended: `.gitignore` is ready.
 6. macOS only: `npm run service:install` starts it at login and restarts it if it dies. On other systems use `npm start` (or let systemd / Task Scheduler run `node server.js`).
@@ -142,7 +146,7 @@ Things that stay on the machine they were made on: your vault, the backups in `~
 
 ## Sharing / packaging
 
-Ship the folder without `node_modules/`, `test/playwright/{node_modules,test-results,playwright-report}/` and `server.log` (see `.gitignore`). Nothing personal is stored in the project: backups go to `~/.dayline/backups/` (`BACKUP_DIR` to change), the vault is wherever `VAULT` points, the launchd plist is generated per machine by `npm run service:install`. The sample strings in the built-in template (`DEFAULT_TEMPLATE` in `lib/vault.js`), `public/design.html` and the test fixtures are examples taken from the author's own routines — replace them before publishing the project.
+Ship the folder without `node_modules/`, `test/playwright/{node_modules,test-results,playwright-report}/` and `server.log` (see `.gitignore`). Nothing personal is stored in the project: backups go to `~/.dayline/backups/` (`BACKUP_DIR` to change), the vault is wherever `VAULT` points, the launchd plist is generated per machine by `npm run service:install`. The built-in template (`DEFAULT_TEMPLATE` in `lib/vault.js`) is structure only and adds no sample items.
 
 Re-pack after changes (macOS / Linux):
 

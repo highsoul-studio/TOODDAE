@@ -843,3 +843,51 @@ test('template なしの既存フォルダに接続しても、他人の例の r
   assert.deepEqual(tpl.split('\n').filter((l) => /^\s*[-*+]\s+\[.\]/.test(l)), ['- [ ] 朝ストレッチ']); // 本人が足した 1 件だけ (毎日は 🔁 を付けずに保存される)
   for (const personal of ['GPS(KPI', '18期1Q', 'Sprint', 'オフィス掃除', 'ウォーターサーバー', 'コア業務']) assert.ok(!tpl.includes(personal), personal);
 });
+
+test('reminder mark: 🔔 is parsed out of the text, written back in one form, and edited per task and per routine', async () => {
+  // 文字列でも { style, lead } でも同じ形になる
+  assert.equal(V.normRemind('modal 5m'), 'modal 5m');
+  assert.equal(V.normRemind({ style: 'corner', lead: 15 }), 'corner 15m');
+  assert.equal(V.normRemind({ style: 'off', lead: 5 }), 'off');
+  assert.equal(V.normRemind('10'), '10m');
+  assert.equal(V.normRemind('default'), '');
+  for (const bad of ['popup', 'modal 99m', { style: 'toast' }, { lead: 61 }]) assert.throws(() => V.normRemind(bad), V.BadInput);
+  const parsed = V.parseTasks('## 今日のタスク\n- [ ] 14:00 会議 🔔 modal 5m ⏫ 📅 2026-10-06\n- [ ] 鈴だけ 🔔\n', `Daily/${TODAY}.md`, TODAY);
+  assert.deepEqual([parsed[0].text, parsed[0].remind, parsed[0].priority, parsed[0].due], ['14:00 会議', 'modal 5m', 'high', TODAY]);
+  assert.deepEqual([parsed[1].text, parsed[1].remind], ['鈴だけ 🔔', undefined]); // 中身の無い 🔔 は本文のまま
+
+  // 題名の言葉は削らない。印は題名の後ろにあるものだけで、前に中身の無い 🔔 や似た言葉があっても読める
+  const tricky = V.parseTasks(['🔔 off-site meeting', '🔔 15m run', '🔔 off the record 🔔 modal 5m ⏳ 2026-10-06', 'ベルを買う 🔔 と 🔔 corner', '会議 🔔 5m #work'].map((x) => `- [ ] ${x}`).join('\n'), `Daily/${TODAY}.md`, TODAY);
+  assert.deepEqual(tricky.map((x) => [x.text, x.remind]), [['🔔 off-site meeting', undefined], ['🔔 15m run', undefined], ['🔔 off the record', 'modal 5m'], ['ベルを買う 🔔 と', 'corner'], ['会議 #work', '5m']]);
+
+  const root = await vault({ 'Templates/Daily.md': '## 今日のタスク\n\n## ルーティン\n\n' });
+  // Tasks プラグインが読む優先度・日付は、行末にまとまったまま (🔔 はその前)
+  assert.match((await V.add(root, TODAY, { text: '優先の件', priority: 'high', scheduled: TODAY, due: TODAY, remind: 'modal' })).raw, /^- \[ \] 優先の件 🔔 modal ⏫ ⏳ \S+ 📅 \S+$/);
+  const added = await V.add(root, TODAY, { text: '09:00 朝の確認', scheduled: TODAY, due: TODAY, remind: { style: 'corner', lead: 5 } });
+  assert.match(added.raw, /^- \[ \] 09:00 朝の確認 🔔 corner 5m ⏳ /);
+  let task = (await V.buildState(root, TODAY)).tasks.find((x) => x.text === '09:00 朝の確認');
+  assert.equal(task.remind, 'corner 5m');
+  // 編集: 別の出し方へ → 知らせない → 既定に戻す ('' で印が消える)。ほかの項目はそのまま
+  for (const [value, want] of [['modal', 'modal'], [{ style: 'off' }, 'off'], ['', undefined]]) {
+    await V.edit(root, task, { text: task.text, remind: value });
+    task = (await V.buildState(root, TODAY)).tasks.find((x) => x.text === '09:00 朝の確認');
+    assert.equal(task.remind, want);
+    assert.equal(task.due, TODAY);
+  }
+  assert.doesNotMatch(await read(root, `Daily/${TODAY}.md`), /朝の確認.*🔔/);
+  await assert.rejects(V.edit(root, task, { text: task.text, remind: 'popup' }), V.BadInput);
+
+  // ルーティン: 今日の行とテンプレートの定義の両方に付き、明日のノートにも引き継がれる
+  await V.addRoutine(root, TODAY, { text: '12:00 昼の薬', repeat: { type: 'daily' }, remind: 'modal 0m' });
+  assert.match(await read(root, 'Templates/Daily.md'), /- \[ \] 12:00 昼の薬 🔔 modal 0m/);
+  let routine = (await V.buildState(root, TODAY)).routine.flatMap((g) => g.items).find((x) => x.text === '12:00 昼の薬');
+  assert.equal(routine.remind, 'modal 0m');
+  await V.editRoutine(root, routine, { text: routine.text, remind: 'banner 30m' });
+  routine = (await V.buildState(root, TODAY)).routine.flatMap((g) => g.items).find((x) => x.text === '12:00 昼の薬');
+  assert.equal(routine.remind, 'banner 30m');
+  assert.match(await read(root, 'Templates/Daily.md'), /- \[ \] 12:00 昼の薬 🔔 banner 30m/);
+  assert.match(await read(root, await V.ensureDaily(root, day(1))), /- \[ \] 12:00 昼の薬 🔔 banner 30m/);
+  await V.editRoutine(root, routine, { text: routine.text, remind: '' });
+  assert.ok(!(await read(root, 'Templates/Daily.md')).includes('🔔'));
+  assert.doesNotMatch(await read(root, `Daily/${TODAY}.md`), /昼の薬.*🔔/);
+});

@@ -174,7 +174,8 @@ export function parse(text) {
   for (const k of ['provider']) if (raw.ai?.[k] !== undefined) tryPatch({ ai: { [k]: raw.ai[k] } }, `ai.${k}`);
   for (const p of PROVIDERS) {
     if (raw.ai?.models?.[p] !== undefined) tryPatch({ ai: { models: { [p]: typeof raw.ai.models[p] === 'string' && !raw.ai.models[p].trim() ? DEFAULT_MODELS[p] : raw.ai.models[p] } } }, `ai.models.${p}`);
-    if (raw.ai?.authModes?.[p] !== undefined) tryPatch({ ai: { authModes: { [p]: raw.ai.authModes[p] } } }, `ai.authModes.${p}`);
+    // 'claudeCode' (Claude のサブスクリプション接続) は 1.1 で廃止。1.0.1 の設定に残っていても、警告なしで API キーに戻す
+    if (raw.ai?.authModes?.[p] !== undefined && raw.ai.authModes[p] !== 'claudeCode') tryPatch({ ai: { authModes: { [p]: raw.ai.authModes[p] } } }, `ai.authModes.${p}`);
     if (raw.ai?.efforts?.[p] !== undefined) tryPatch({ ai: { efforts: { [p]: raw.ai.efforts[p] } } }, `ai.efforts.${p}`);
     if (raw.ai?.baseUrls?.[p] !== undefined) tryPatch({ ai: { baseUrls: { [p]: raw.ai.baseUrls[p] } } }, `ai.baseUrls.${p}`);
   }

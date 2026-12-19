@@ -16,6 +16,7 @@ export class DaylinePage {
   get langButton() { return this.page.getByTestId('lang-button'); }
   get syncPill() { return this.page.getByTestId('sync-pill'); }
   get quickInput() { return this.page.getByTestId('quick-input'); }
+  quickWidth() { return this.quickInput.evaluate((el) => el.getBoundingClientRect().width); }
   get quickMore() { return this.page.getByTestId('quick-more'); }
   get toasts() { return this.page.getByTestId('toast'); }
   get popover() { return this.page.getByTestId('popover'); }
@@ -117,6 +118,10 @@ export class DaylinePage {
   hasPageOverflow() { return this.page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth); }
   waitForPost(path) { return this.page.waitForResponse(response=>new URL(response.url()).pathname===path&&response.request().method()==='POST'); }
   startProgressSampling(duration=1800) { return this.page.evaluate(ms=>{const samples=[],started=performance.now();window.__progressSamples=new Promise(resolve=>{const frame=()=>{const bar=document.querySelector('[data-testid="progress-bar"]'),fill=bar?.querySelector('.ticks__fill'),gaps=[...bar?.querySelectorAll('.ticks__gaps i')??[]];if(bar&&fill){const box=bar.getBoundingClientRect(),ink=fill.getBoundingClientRect(),width=box.width;samples.push({fill:ink.width,fraction:ink.width/width,left:(ink.left-box.left)/width,right:(ink.right-box.left)/width,width,gap:gaps.reduce((sum,item)=>sum+item.getBoundingClientRect().width,0)});}if(performance.now()-started<ms)requestAnimationFrame(frame);else resolve(samples);};requestAnimationFrame(frame);});},duration); }
+  heroGap() { return this.page.evaluate(()=>{const at=id=>document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect();return at('progress').left-at('assistant-launch').right;}); }
+  // hero の AI ボタンと完了数の間隔を 1 フレームずつ記録する
+  startHeroGapSampling(duration=1500) { return this.page.evaluate(ms=>{const samples=[],started=performance.now();window.__heroGaps=new Promise(resolve=>{const frame=()=>{const at=id=>document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(),button=at('assistant-launch'),count=at('progress');samples.push({gap:count.left-button.right,button:button.left});if(performance.now()-started<ms)requestAnimationFrame(frame);else resolve(samples);};requestAnimationFrame(frame);});},duration); }
+  heroGapSamples() { return this.page.evaluate(()=>window.__heroGaps); }
   progressSamples() { return this.page.evaluate(()=>window.__progressSamples); }
   startSectionProgressSampling(panel,name,duration=1800){return this.page.evaluate(({panel,name,duration})=>{const samples=[],started=performance.now();window.__sectionProgressSamples=new Promise(resolve=>{const frame=()=>{const sections=[...document.querySelectorAll(`[data-testid="panel-${panel}"] [data-testid="section"]`)],section=sections.find(item=>item.querySelector('[data-testid="section-name"]')?.textContent===name),bar=section?.querySelector('.rgroup__bar'),fill=bar?.querySelector('i');if(bar&&fill)samples.push(fill.getBoundingClientRect().width/bar.getBoundingClientRect().width);if(performance.now()-started<duration)requestAnimationFrame(frame);else resolve(samples);};requestAnimationFrame(frame);});},{panel,name,duration});}
   sectionProgressSamples(){return this.page.evaluate(()=>window.__sectionProgressSamples);}

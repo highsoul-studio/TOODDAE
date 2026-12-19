@@ -36,6 +36,7 @@ export class PagesPage {
   cursorStyle(testId){return this.page.getByTestId(testId).evaluate(el=>getComputedStyle(el).cursor);}
   hoverCursorSurface(){return this.page.locator('.page-heading h1').last().hover();}
   startCursorThemeSampling(duration=800){return this.page.evaluate(ms=>{const samples=[],started=performance.now();window.__cursorSamples=new Promise(resolve=>{const frame=()=>{const cursor=document.querySelector('[data-testid="cursor-orb"]');if(cursor){const style=getComputedStyle(cursor);samples.push({opacity:Number(style.opacity),border:style.borderColor,background:style.backgroundColor,shadow:style.boxShadow});}if(performance.now()-started<ms)setTimeout(frame,8);else resolve(samples);};frame();});},duration);}
+  cursorSettled(){return this.page.waitForFunction(()=>{const cursor=document.querySelector('[data-testid="cursor-orb"]');return cursor&&cursor.getAnimations().length===0&&document.documentElement.getAnimations().length===0;});}
   cursorThemeSamples(){return this.page.evaluate(()=>window.__cursorSamples);}
   dispatchAssistantShortcut({repeat=false,isComposing=false}={}){return this.page.getByTestId('assistant-message').evaluate((input,init)=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true,cancelable:true,...init})),{repeat,isComposing});}
   dispatchWriteShortcut({repeat=false,isComposing=false}={}){return this.editor.evaluate((input,init)=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true,cancelable:true,...init})),{repeat,isComposing});}
@@ -92,6 +93,9 @@ export class PagesPage {
   get keySave(){return this.page.getByTestId('ai-key-save');}
   get settingsStatus(){return this.page.getByTestId('settings-status');}
   runKeySave(){return this.keySave.evaluate(control=>control.onclick());}
+  planHelp(){return this.page.getByTestId('ai-plan-help');}
+  planLink(){return this.page.getByTestId('ai-plan-link');}
+  authMode(){return this.page.getByTestId('auth-mode-field');}
   async selectProvider(label){await this.page.getByTestId('provider-field').getByTestId('select-button').click();await this.page.getByTestId('popover').getByRole('option',{name:label,exact:true}).click();}
   async selectLanguage(label){await this.page.getByTestId('lang-button').click();await this.page.getByTestId('popover').getByRole('option',{name:label,exact:true}).click();}
   taskIn(bucket,title){return this.page.getByTestId(bucket).getByTestId('task').filter({hasText:title});}
@@ -284,7 +288,7 @@ export class PagesPage {
   async mockDeepseek(baseUrl){await this.setSettings({ai:{provider:'deepseek',models:{deepseek:'deepseek-flash'},baseUrls:{deepseek:baseUrl},efforts:{deepseek:'high'}}});await this.saveAiKey('deepseek','synthetic-context-key');await this.setSettings({ai:{consent:true}});return this.testAiConnection();}
   async forceProposalAction(action){return this.page.getByTestId('proposal-'+action).evaluate(button=>button.onclick?.());}
   proposalWrites(){const calls=[];this.page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/write/save'&&request.postDataJSON()?.snapshot)calls.push(request.postDataJSON());});return calls;}
-  async delaySettingsSnapshot(){let release,start,delayed=false;const gate=new Promise(r=>release=r),started=new Promise(r=>start=r);await this.page.route('**/api/settings',async route=>{if(!delayed&&route.request().method()==='GET'){delayed=true;const response=await route.fetch();start();await gate;return route.fulfill({response});}await route.continue();});return{release,started};}
+  async delaySettingsSnapshot(){let release,start,open=false,count=0;const gate=new Promise(r=>release=()=>{open=true;r();}),started=new Promise(r=>start=r);await this.page.route('**/api/settings',async route=>{if(!open&&route.request().method()==='GET'){const response=await route.fetch();count++;start();await gate;return route.fulfill({response});}await route.continue();});return{release,started,held:n=>expect.poll(()=>count).toBeGreaterThanOrEqual(n)};}
   modelForcedFocus(){return this.page.evaluate(()=>{const wrapper=document.querySelector('.model-entry'),input=wrapper.querySelector('input'),picker=wrapper.querySelector('button'),style=element=>{const s=getComputedStyle(element);return{outline:s.outlineStyle,width:parseFloat(s.outlineWidth),shadow:s.boxShadow};};return{wrapper:style(wrapper),input:style(input),picker:style(picker)};});}
   async hoverNestedWriteText(){await this.editor.evaluate(el=>{el.replaceChildren(Object.assign(document.createElement('span'),{textContent:'Nested editable text'}));});await this.editor.locator('span').hover();}
   async hoverNonEditableWriteText(){await this.editor.evaluate(el=>{const child=document.createElement('span');child.contentEditable='false';child.textContent='Non-editable island';el.replaceChildren(child);});await this.editor.locator('span').hover();}

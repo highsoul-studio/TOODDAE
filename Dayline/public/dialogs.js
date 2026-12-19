@@ -2,6 +2,7 @@
 // 画面は開くたびに作り直す (言語の切り替えにも追従し、前回の状態を引きずらない)。
 import { t, escapeHtml as esc, dowIndex } from '/i18n.js';
 import * as ui from '/ui.js';
+import * as notify from '/notify.js';
 import { get as apiGet, post as apiPost, prepareRootSwitch } from '/api.js';
 
 const $ = (s) => document.querySelector(s);
@@ -94,7 +95,9 @@ export function itemDialog(ctx, { task = null, text = '' } = {}) {
     days: rep0?.days ?? [dowIndex(today) + 1], // 毎週を選んだときの初期値は今日の曜日
     dom: rep0?.dom ?? '1',
     until: rep0?.until ?? '', // 繰り返しの終了日 (空 = 続く)
+    remind: task?.remind ?? '', // この項目だけのお知らせ ('modal 5m' / 'off' / '15m'。空 = Set の既定)
   };
+  const own = notify.parseOwn(init.remind);
   const startKey = edit && from === 'task' && task.scheduled == null && task.start != null ? 'start' : 'scheduled';
   const routesToToday = (s, d) => (s ? s <= today : !!d && d <= today);
 
@@ -106,6 +109,7 @@ export function itemDialog(ctx, { task = null, text = '' } = {}) {
       <p class="hint" data-row="hintDates"></p>
       <div class="form__row"><div class="field"><span class="field__l">${esc(t('f.ts'))}</span><div data-slot="ts" data-testid="field-ts"></div></div><div class="field"><span class="field__l">${esc(t('f.te'))}</span><div data-slot="te" data-testid="field-te"></div></div></div>
       <p class="hint" data-row="hintTime" data-testid="hint-time"></p>
+      <div class="form__row" data-row="remind"><div class="field"><span class="field__l">${esc(t('f.remind'))}</span><div data-slot="remind" data-testid="field-remind"></div></div><div class="field"><span class="field__l">${esc(t('f.remindLead'))}</span><div data-slot="remindLead" data-testid="field-remind-lead"></div></div></div>
       <div class="field" data-row="prio"><span class="field__l">${esc(t('f.prio'))}</span><div data-slot="prio" data-testid="field-prio"></div></div>
       <div class="field" data-row="section"><span class="field__l">${esc(t('f.section'))}</span><div data-slot="section" data-testid="field-section"></div></div>
       <label class="check"><input type="checkbox" class="chk" data-r="routine" data-testid="field-routine"><span class="check__t"><b>${esc(t('f.routine'))}</b><small>${esc(t('f.routineHint'))}</small></span></label>
@@ -148,8 +152,10 @@ export function itemDialog(ctx, { task = null, text = '' } = {}) {
   ];
 
   const C = {
-    ts: ui.timePicker({ label: t('f.ts'), value: lead.ts, onChange: () => showErr('') }),
-    te: ui.timePicker({ label: t('f.te'), value: lead.te, onChange: () => showErr('') }),
+    ts: ui.timePicker({ label: t('f.ts'), value: lead.ts, onChange: () => { showErr(''); refresh(); } }),
+    te: ui.timePicker({ label: t('f.te'), value: lead.te, onChange: () => { showErr(''); refresh(); } }),
+    remind: ui.select({ label: t('f.remind'), value: own.style ?? '', options: ['', ...notify.STYLES, 'off'].map((value) => ({ value, label: t(`remind.style.${value || 'default'}`) })) }),
+    remindLead: ui.select({ label: t('f.remindLead'), value: own.lead == null ? '' : String(own.lead), options: [{ value: '', label: t('remind.lead.default') }, ...[...new Set([0, ...notify.LEADS, ...(own.lead == null ? [] : [own.lead])])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n ? t('remind.lead.n', { n }) : t('remind.lead.at') }))] }),
     start: ui.datePicker({
       label: t('f.start'),
       value: init.start,
@@ -179,6 +185,7 @@ export function itemDialog(ctx, { task = null, text = '' } = {}) {
     row('dates').hidden = routine;
     row('hintDates').hidden = routine;
     row('prio').hidden = routine;
+    row('remind').hidden = !(C.ts.get() || C.te.get()); // お知らせは時刻のある項目だけ
     row('repeat').hidden = !routine;
     row('days').hidden = !routine || rtype !== 'weekly';
     row('dom').hidden = !routine || rtype !== 'monthly';
@@ -259,6 +266,10 @@ export function itemDialog(ctx, { task = null, text = '' } = {}) {
       if (C.prio.get() !== init.prio) body.priority = C.prio.get();
       if (secShown && secVal !== init.group) body.section = secVal;
     }
+    // お知らせ: 変えたときだけ送る (タスク⇄ルーティンの変換では、今の指定を引き継ぐ)。時刻を消したときは触らない
+    const remindNow = C.remind.get() === 'off' ? 'off' : [C.remind.get(), C.remindLead.get() === '' ? '' : `${C.remindLead.get()}m`].filter(Boolean).join(' ');
+    const remindOut = ts || te ? remindNow : init.remind;
+    if (remindOut !== init.remind || (edit && from !== kind && remindOut)) body.remind = remindOut;
     // メモは変えたときだけ送る (Obsidian で書いた形のまま保つ)。ルーティンに繰り返しを付けるときは、テンプレートにも書けるよう一緒に送る
     const memo = el('memo').value;
     if (memo !== memo0 || (routine && body.repeat && memo.trim())) body.memo = memo;

@@ -28,7 +28,7 @@ Inputs used
 - Near-black + one acid accent → muted violet (L 0.55, C 0.185), used sparingly; text never uses the fill colour.
 - SaaS card kit → one raised sheet; other columns are flat with hairlines; radii differ by role (6 / 10 / 18 / pill).
 - Chrome tells → no all-caps eyebrow labels, no "A · B · C" strings, no monospace data labels (tabular figures instead), no "→" suffixes, no numbered markers.
-- KPI hero (big number + label + gradient) → the hero is the date and the Day line; progress is a quiet segmented line.
+- KPI hero (big number + label + gradient) → the hero is the date and the Day line; progress is a quiet segmented line. With nothing planned the AI button sits beside the count; the first item makes it glide left (560 ms, `--ease-draw`) while the line fades in, and it glides back at zero. A re-render continues the glide, reduced motion switches at once, and the first paint never moves.
 - Motion → no scroll reveals or card hovers. One orchestrated moment on first load (elapsed line grows, pills rise in sequence). Check marks pop on user action only.
 
 ## Tokens (see `tokens.css`)
@@ -99,6 +99,18 @@ Language changes persist only after the shared Write, Set and Do guards finish, 
 Timed completion samples the rendered Day-line pill before every rebuild, then animates its content fade and strike transform toward the latest state. A rapid reverse, SSE rebuild or reload therefore starts from the visible fraction; reduced motion applies the target immediately. The now dot and rail share one geometry source. Automatic appearance evaluates a changed schedule immediately and on minute-aligned, visibility and route checks. Manual overrides are bound to the sunrise/sunset schedule that created them, so changing that schedule invalidates the stale override while an unchanged schedule keeps it until its next boundary.
 
 UI/UX Pro Max search: “personal productivity dashboard minimal” returned Flat Design guidance. Its keyboard/focus/contrast/reduced-motion recommendations fit; its marketing hero, teal/orange palette and external-font recommendation do not fit and were rejected. No generated system replaces this document.
+
+## 1.1 components (2026-12-19)
+
+**Reminder (`.alert`, `public/notify.js`)**: one card (mascot, title, lead text, Done, close) in three places. `banner` = bar under the top bar, `corner` = bottom right, `modal` = a labelled `<dialog>` in the centre. Only the modal takes focus, and it never opens over another dialog (falls back to `corner`). The accent is the lead text and the glow, because a reminder means "now". At most four cards.
+
+**Set**: a section list (sticky column, horizontal strip under 900 px, `aria-current` on the visible section) and one column of sheets, each with a title and one sentence. Support is its own section, last.
+
+**Write**: Edit is the page's primary action, so it is accent-filled; Read and Delete stay quiet. Section chips sit above the list; the selected chip is `aria-pressed` and the same chip shape is used in every language without wrapping the rail.
+
+**Tour (`public/tour.js`)**: a transparent full-viewport `<dialog>`, one hole, one card. It starts once and is replayed from Set.
+
+**Top bar**: up to 1180 px the connection pill keeps only its dot (the text stays for screen readers); up to 900 px the quick input takes a second row. Sticky elements use `--top-h`, never a literal 56 px.
 
 ## App icon
 

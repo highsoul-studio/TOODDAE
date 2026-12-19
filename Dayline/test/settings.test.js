@@ -255,6 +255,10 @@ test('auth modes are explicit metadata, preserve API settings, and require renew
     assert.deepEqual(defaults().ai.authModes, { anthropic: 'apikey', openai: 'apikey', gemini: 'apikey', deepseek: 'apikey', custom: 'apikey' });
     rejects({ ai: { authModes: { gemini: 'chatgpt' } } }, /ai\.authModes/);
     rejects({ ai: { authModes: { openai: 'token' } } }, /ai\.authModes/);
+    // 1.1 で廃止した Claude のサブスクリプション接続: 新しくは選べず、1.0.1 の設定に残っていれば静かに API キーへ戻る
+    rejects({ ai: { authModes: { anthropic: 'claudeCode' } } }, /ai\.authModes/);
+    const retired = parse('```json\n{"ai":{"provider":"anthropic","authModes":{"anthropic":"claudeCode"}}}\n```');
+    assert.equal(retired.settings.ai.authModes.anthropic, 'apikey'); assert.deepEqual(retired.warnings, []);
     await updateSettings(root, { ai: { provider: 'openai', models: { openai: 'gpt-6.1-sol' }, baseUrls: { openai: 'https://example.invalid/v1' }, consent: true } });
     await updateSettings(root, { ai: { authModes: { openai: 'chatgpt' } } });
     const next = (await readSettings(root)).settings;

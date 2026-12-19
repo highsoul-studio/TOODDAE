@@ -13,7 +13,7 @@ Local-only dashboard for an Obsidian vault (plain markdown): today's tasks, rout
 ## Run / test (from this folder)
 
 ```bash
-npm start                  # http://localhost:4317   (VAULT=<folder> to pick the vault; default ~/TASK-Manager)
+npm start                  # http://localhost:4317   (VAULT=<folder> to pick the vault; default ~/TOODDAE/default)
 npm test                   # unit and local HTTP tests; duration depends on the selected suite
 npm run e2e:install        # once per machine: Playwright + browsers
 npm run e2e                # Chromium + Firefox + WebKit + 2 mobile profiles, against a temp vault (your vault is never touched)
@@ -47,9 +47,10 @@ npm run service:install    # macOS only: launchd auto-start + auto-restart
 - Times: `14:00` · `12:00-12:15` · `〜12:00` (end only = a deadline; tasks and routines alike; a routine may also have no time). Day line spans 07–22 h; an end-only pill occupies the hour before its deadline with the right edge on the deadline, long titles end in `…`.
 - `⌘/Ctrl+K` focuses the quick box; twice within 0.5 s opens the full add dialog.
 - Task row: checkbox vertically centred on the title block, memo (≤ 3 lines) and chips on row 2, strike-through drawn left to right (560 ms). State classes use the `is-` prefix (never reuse a component class such as `.pop`). Rendering never replaces an element while a pointer is held (`paint()` in `public/app.js`).
+- Anthropic (Claude) connects with an API key only: no Claude plan sign-in and no `claude setup-token` field (Anthropic's terms for third-party apps; owner's decision, 2026-12-19).
 - "Upcoming" date cell: `내일`/`모레` + `MM/DD` (no weekday); 3 or more days ahead: `MM/DD` only.
 - Dark = black + purple, light = white + amber-orange; the accent only means now · done · primary action · focus.
 
 ## Layout
 
-`server.js` (http + SSE + watcher) · `lib/vault.js` (parsing, line-safe writes, rules, state) · `public/` (vanilla ES modules: `app.js`, `dialogs.js`, `ui.js`, `i18n.js`, `theme.js`, CSS, `design.html`) · `scripts/` (`dl.mjs`, `service.mjs`) · `test/*.test.js` (unit) · `test/playwright/` (browser suite, page objects, tools) · `.claude/skills/`.
+`server.js` (http + SSE + watcher) · `lib/` (`vault.js` parsing, line-safe writes, rules, state · `notes.js` Write notes and their sections · `assistant.js` the Do assistant's tools and loop · `ai.js`, `subscriptions.js` provider adapters · `settings.js`, `secrets.js`, `runtime.js`) · `public/` (vanilla ES modules: `app.js` Do, `write.js`, `settings.js`, `pages.js`, `dialogs.js`, `ui.js`, `notify.js` reminders, `tour.js` first-run guide, `i18n.js`, `theme.js`, CSS, `design.html`) · `scripts/` (`dl.mjs`, `service.mjs`, `launch.mjs`, `package-macos.mjs`, `palettes.mjs`, `sun-table.mjs`) · `test/*.test.js` (unit) · `test/playwright/` (browser suite, page objects, tools) · `.claude/skills/` · repo root: `../docs/` (status, specs, `history/`), `../readme/` (translated READMEs), `../scripts/` (demo launcher).

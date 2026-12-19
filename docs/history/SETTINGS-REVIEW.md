@@ -21,8 +21,8 @@ Keyboard commands and Markdown syntax help should be shown near the Write editor
 
 ## Source references
 
-- [Set UI](../Dayline/public/settings.js)
-- [Settings validation and storage](../Dayline/lib/settings.js)
-- [Credential storage](../Dayline/lib/secrets.js)
-- [Note snapshots](../Dayline/lib/notes.js)
-- [CLI data operations](../Dayline/scripts/dl.mjs)
+- [Set UI](../../Dayline/public/settings.js)
+- [Settings validation and storage](../../Dayline/lib/settings.js)
+- [Credential storage](../../Dayline/lib/secrets.js)
+- [Note snapshots](../../Dayline/lib/notes.js)
+- [CLI data operations](../../Dayline/scripts/dl.mjs)

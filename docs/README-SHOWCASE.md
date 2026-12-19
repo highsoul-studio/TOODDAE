@@ -4,12 +4,12 @@ The English-first README uses actual TOODDAE UI captures, not interface mockups.
 
 ## Source and scope
 
-- Application source: a TOODDAE v1.0.1 build from before the Write list fixes, so the screenshots still show the old "Add today's note" label (it now reads "Add note").
+- Application source: the 1.1.0 source tree, recaptured on December 19, 2026.
 - UI language: English.
-- Demo date: October 8, 2026; the captured Day line clock is fixed at 10:42.
+- Demo date: December 19, 2026; the page clock is set to 10:42, and to 13:40 for the reminder.
 - Workspace: an isolated, temporary folder containing only fictional tasks, routine occurrences, and notes.
 - No application code, real notes, real AI credentials, repository visibility, or payment settings were changed for this showcase.
-- Korean, Japanese, and Chinese README translations were not rewritten in this English-first pass.
+- The Korean, Japanese and Chinese READMEs describe the same 1.1 features and share these English screenshots.
 
 ## Assets
 
@@ -23,12 +23,13 @@ All images are stored in `docs/assets/readme/`. They are PNGs with descriptive a
 | `ai-organize.png` | Original note, a locally supplied example proposal, and the explicit Apply control. |
 | `colors.png` | Actual light/dark preview cards and background/accent controls in Set. |
 | `do-light.png` | The same Do demo in the Ivory/Amber light theme. |
+| `reminder.png` | A center-window reminder over Do, 20 minutes before a 14:00 task. |
 
 Cropping removes unrelated screen areas without modifying the UI content. Do overview and library captures do not imply that the entire scrollable page is shown.
 
 ## AI example boundary
 
-The organization capture uses a **local response fixture** through the application's normal Organize request and comparison UI. No external model inference or live subscription login was performed. The fixture demonstrates the interaction, not model quality or a guaranteed output.
+The organization capture uses a **local response fixture** through the application's normal Organize request and comparison UI. A local proxy in front of the demo server answered the request, so nothing left the computer. No external model inference or live subscription login was performed. The fixture demonstrates the interaction, not model quality or a guaranteed output.
 
 The original selected note was not replaced for the capture. The screenshot shows **Apply AI proposal** still available and **Undo** disabled. Real AI use requires a configured connection, consent for the destination, and a successful connection test. Results depend on the selected provider and model.
 
@@ -40,10 +41,14 @@ The original selected note was not replaced for the capture. The screenshot show
 4. For an illustrative AI fixture, disclose it beside the showcase; do not label it a live result.
 5. Capture only the color controls, not credentials or account settings.
 6. Inspect each final image at its README display size and full resolution. Check crops, contrast, text, and Apply/Undo state.
-7. Verify all relative links in both English entry points and scan the documentation changes for secrets.
+7. Verify all relative links in all five READMEs and the changelog, and scan the documentation changes for secrets.
 8. Keep source installation, local launcher, hosted/mobile access, and prebuilt release availability distinct.
 
 ## Documentation validation
+
+1.1 (December 19, 2026): every relative link, anchor and image in the five READMEs and `CHANGELOG.md` resolves, all eight images were inspected after the recapture, and the changed files were scanned for keys, personal paths and private addresses with no findings. Test results are in [Implementation status](IMPLEMENTATION-STATUS.md).
+
+The list below is the 1.0 record.
 
 - Both English entry points: 32 local-link references and 12 image references verified; six distinct image files.
 - GitHub's Markdown renderer accepted the README; all six images loaded in the local rendered preview. Final crops were inspected directly.

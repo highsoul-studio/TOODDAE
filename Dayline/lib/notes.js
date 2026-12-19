@@ -162,6 +162,72 @@ export async function deleteNote(root, date, base) {
   });
 }
 
+// ---------- セクション (ノートのまとまり) ----------
+// どのノートがどのセクションかは .dayline/write-sections.json に置く ({ version, order: [名前], notes: { noteId: 名前 } })。
+// ノートのファイル (Write/<noteId>.md) は動かさず、本文にも書かない: Obsidian で開いても中身はそのまま、ノートの保存・履歴・競合の扱いも変わらない。
+const SECTIONS_FILE = '.dayline/write-sections.json';
+const MAX_SECTIONS = 40;
+const MAX_ASSIGNED = 5000; // 対応表の上限。超えたら、もう無いノートの分から捨てる
+const cleanSectionName = (value) => {
+  if (typeof value !== 'string') throw new BadInput('bad section');
+  const name = value.replace(/\s+/g, ' ').trim();
+  if (!name || [...name].length > 60 || /[\0-\x1f]/.test(name)) throw new BadInput('bad section');
+  return name;
+};
+// 読めない・形が違うファイルは空として扱わず、区別して返す (壊れたファイルを空の内容で上書きしない)
+export async function readSections(root) {
+  let raw;
+  try { raw = await readUtf8(safePath(root, SECTIONS_FILE)); }
+  catch (e) { if (e.code === 'ENOENT') return { order: [], notes: {}, valid: true }; throw e; }
+  try {
+    const data = JSON.parse(raw);
+    if (!data || data.version !== 1 || !Array.isArray(data.order) || !data.notes || typeof data.notes !== 'object' || Array.isArray(data.notes)) throw new Error();
+    const order = [...new Set(data.order.map(cleanSectionName))].slice(0, MAX_SECTIONS), notes = {};
+    for (const [noteId, name] of Object.entries(data.notes)) if (NOTE_ID.test(noteId) && order.includes(name)) notes[noteId] = name;
+    return { order, notes, valid: true };
+  } catch { return { order: [], notes: {}, valid: false }; }
+}
+// op: add (name) / rename (name → to) / delete (name。ノートは消さず「セクションなし」へ) / assign (noteId を name へ。name が空 = セクションなし)
+export async function sectionOp(root, body = {}) {
+  const file = safePath(root, SECTIONS_FILE);
+  return exclusive(file, async () => {
+    const data = await readSections(root);
+    if (!data.valid) throw new Conflict('sections unreadable');
+    const { order, notes } = data, { op } = body;
+    if (op === 'add') {
+      const name = cleanSectionName(body.name);
+      if (order.includes(name)) throw new BadInput('exists');
+      if (order.length >= MAX_SECTIONS) throw new BadInput('too many');
+      order.push(name);
+    } else if (op === 'rename') {
+      const name = cleanSectionName(body.name), to = cleanSectionName(body.to);
+      if (!order.includes(name)) throw new Conflict('no such section');
+      if (to !== name && order.includes(to)) throw new BadInput('exists');
+      order[order.indexOf(name)] = to;
+      for (const id of Object.keys(notes)) if (notes[id] === name) notes[id] = to;
+    } else if (op === 'delete') {
+      const name = cleanSectionName(body.name);
+      if (!order.includes(name)) throw new Conflict('no such section');
+      order.splice(order.indexOf(name), 1);
+      for (const id of Object.keys(notes)) if (notes[id] === name) delete notes[id];
+    } else if (op === 'assign') {
+      const { noteId } = noteIdentity(body);
+      if (body.name === '' || body.name == null) delete notes[noteId];
+      else {
+        const name = cleanSectionName(body.name);
+        if (!order.includes(name)) throw new Conflict('no such section');
+        notes[noteId] = name;
+      }
+      if (Object.keys(notes).length > MAX_ASSIGNED) for (const id of Object.keys(notes)) { try { await fs.stat(noteFile(root, id)); } catch { delete notes[id]; } }
+    } else throw new BadInput('bad op');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    await fs.writeFile(temp, `${JSON.stringify({ version: 1, order, notes }, null, 1)}\n`, { flag: 'wx' });
+    await fs.rename(temp, file); // 途中で止まっても、読める版か前の版のどちらかが残る
+    return { sections: order };
+  });
+}
+
 // ---------- 一覧 ----------
 const excerptOf = (text) => {
   for (const raw of text.split(/\r?\n/)) {
@@ -181,12 +247,14 @@ export function splitTitle(text) {
 }
 
 // 検索結果でなく「調べた位置」を cursor にする。空ページでも古いノートへ続けられる。
-export async function searchNotes(root, { q = '', limit = 120, cursor = '' } = {}) {
+export async function searchNotes(root, { q = '', limit = 120, cursor = '', section = '' } = {}) {
   if (typeof q !== 'string' || [...q].length > 200) throw new BadInput('bad query');
   limit = Number(limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 120) throw new BadInput('bad limit');
+  if (typeof section !== 'string' || [...section].length > 60) throw new BadInput('bad section');
   const query = q.normalize('NFC').toLowerCase();
-  const scope = hashOf(`${path.resolve(root)}\0${query}`);
+  const scope = hashOf(`${path.resolve(root)}\0${query}\0${section}`);
+  const sections = await readSections(root);
   let after = '';
   if (cursor) {
     try {
@@ -198,11 +266,11 @@ export async function searchNotes(root, { q = '', limit = 120, cursor = '' } = {
   }
   let names;
   try { names = await fs.readdir(safePath(root, WRITE_DIR)); }
-  catch (e) { if (e.code === 'ENOENT') return { notes: [], nextCursor: null }; throw e; }
+  catch (e) { if (e.code === 'ENOENT') return { notes: [], nextCursor: null, sections: sections.order }; throw e; }
   const ids = names.filter(n => {
     if (!n.endsWith('.md')) return false;
     try { noteIdentity(n.slice(0, -3)); return true; } catch { return false; }
-  }).map(n => n.slice(0, -3)).sort().reverse().filter(id => !after || id < after);
+  }).map(n => n.slice(0, -3)).sort().reverse().filter(id => (!after || id < after) && (!section || sections.notes[id] === section));
   const notes = []; let scanned = 0, bytes = 0, last = after, index = 0;
   for (; index < ids.length; index++) {
     if (scanned >= 200 || bytes >= 20 * 1024 * 1024 || notes.length >= limit) break;
@@ -214,12 +282,12 @@ export async function searchNotes(root, { q = '', limit = 120, cursor = '' } = {
       if (bytes + size > 20 * 1024 * 1024) { last = index ? ids[index - 1] : after; break; }
       bytes += size;
       const { exists, text, mtime, date } = await readNote(root, noteId);
-      if (!exists || !text.trim() || (query && !`${date}\n${text}`.normalize('NFC').toLowerCase().includes(query))) continue;
+      if (!exists || (query ? !`${date}\n${text}`.normalize('NFC').toLowerCase().includes(query) : !text.trim() && !noteId.includes('--'))) continue;
       const { title, body } = splitTitle(text);
-      notes.push({ noteId, date, title, excerpt: excerptOf(body), chars: [...text].length, mtime });
+      notes.push({ noteId, date, title, excerpt: excerptOf(body), chars: [...text].length, mtime, ...(sections.notes[noteId] ? { section: sections.notes[noteId] } : {}) });
     } catch { /* 読めない/不正な既存ノートは書き換えずにスキップ。 */ }
   }
-  return { notes, nextCursor: index < ids.length && last ? Buffer.from(JSON.stringify({ scope, after: last })).toString('base64url') : null };
+  return { notes, nextCursor: index < ids.length && last ? Buffer.from(JSON.stringify({ scope, after: last })).toString('base64url') : null, sections: sections.order };
 }
 export async function listNotes(root, options = {}) { return (await searchNotes(root, options)).notes; }
 

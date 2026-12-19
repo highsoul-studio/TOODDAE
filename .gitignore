@@ -16,3 +16,6 @@
 **/subscriptions.json
 **/consents.json
 **/runtime.json
+**/blob-report/
+**/*.log
+**/.claude/settings.local.json

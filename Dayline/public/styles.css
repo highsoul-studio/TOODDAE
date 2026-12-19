@@ -200,6 +200,7 @@ kbd {
 }
 
 /* ---------- Top bar ---------- */
+:root {--top-h:56px;} /* 上部バーの高さ。貼り付く要素はこれを基準に下げる */
 .top {
   position: sticky;
   top: 0;
@@ -352,6 +353,7 @@ kbd {
   gap: 10px;
   min-width: min(100%, 300px);
 }
+/* 項目が 0 件のあいだは棒が無いので、幅を中身に合わせて AI ボタンと完了数を隣り合わせる (離れる動きは app.js の glideHero)。規則は下の .is-empty */
 .progress__row {
   display: flex;
   align-items: center;
@@ -359,8 +361,27 @@ kbd {
   justify-content: space-between;
   gap: var(--s-4);
 }
+.progress.is-empty {min-width:0;}
+.progress.is-empty .progress__row {justify-content:flex-end;} /* AI 未接続の案内文で箱が広がっても隣り合う */
+@media (max-width: 760px) { /* 日付の下へ折り返す幅: 左寄せにし、棒が現れる高さ (gap + 棒) を先に空けて下の段を動かさない */
+  .progress.is-empty {padding-bottom:18px;}
+  .progress.is-empty .progress__row {justify-content:flex-start;}
+}
 .assistant-launch {flex:none;}.assistant-setup {color:var(--accent-text);font-size:var(--fs-xs);}
-.assistant-dialog {width:min(620px,calc(100vw - var(--s-6)));}.assistant-dialog .form {min-width:0;max-width:100%;box-sizing:border-box;}.assistant-input {width:100%;box-sizing:border-box;height:clamp(140px,28dvh,220px);min-height:0;overflow:auto;resize:none;background:var(--n-3);color:var(--text-1);border:1px solid var(--line-2);border-radius:var(--r-md);padding:var(--s-3);font:inherit;line-height:1.6;}.assistant-result {display:grid;min-width:0;gap:var(--s-2);margin-top:var(--s-4);padding:var(--s-3);border:1px solid var(--line-1);border-radius:var(--r-md);background:var(--n-3);color:var(--text-2);overflow-wrap:anywhere;}.assistant-result ul,.assistant-result p {min-width:0;margin:0;}.assistant-result ul {padding-left:1.4em;}
+.assistant-dialog {width:min(620px,calc(100vw - var(--s-6)));}.assistant-dialog .form {min-width:0;max-width:100%;box-sizing:border-box;}.assistant-input {width:100%;box-sizing:border-box;height:clamp(84px,16dvh,132px);min-height:0;overflow:auto;resize:none;background:var(--n-3);color:var(--text-1);border:1px solid var(--line-2);border-radius:var(--r-md);padding:var(--s-3);font:inherit;line-height:1.6;}.assistant-result {display:grid;min-width:0;gap:var(--s-2);padding:var(--s-3);border:1px solid var(--line-1);border-radius:var(--r-md);background:var(--n-3);color:var(--text-2);overflow-wrap:anywhere;}.assistant-result ul,.assistant-result p {min-width:0;margin:0;}.assistant-result ul {padding-left:1.4em;}
+/* AI との会話: 上から古い順。自分の依頼は右寄せの吹き出し、AI の返事は面の上のカード。最新の返事 (.assistant-result) が常に一番下 */
+.assistant-log {display:flex;min-width:0;flex-direction:column;gap:var(--s-3);max-height:min(44dvh,420px);padding:var(--s-1);margin:calc(-1 * var(--s-1));overflow-y:auto;overscroll-behavior:contain;}
+.assistant-turn {min-width:0;padding:var(--s-3);border-radius:var(--r-md);overflow-wrap:anywhere;font-size:var(--fs-sm);line-height:1.6;}
+.assistant-turn--user {align-self:flex-end;max-width:85%;background:var(--accent-wash);color:var(--text-1);white-space:pre-wrap;}
+.assistant-turn--ai {display:grid;gap:var(--s-2);border:1px solid var(--line-1);background:var(--n-3);color:var(--text-2);}
+.assistant-turn--ai p,.assistant-turn--ai ul {min-width:0;margin:0;}
+.assistant-result.is-running {color:var(--text-2);animation:assistant-pulse 1.6s var(--ease) infinite;}
+@keyframes assistant-pulse {50% {opacity:.55;}}
+.assistant-examples {display:grid;gap:var(--s-2);min-width:0;color:var(--text-3);font-size:var(--fs-xs);}
+.assistant-examples > div {display:flex;flex-wrap:wrap;gap:var(--s-2);}
+.assistant-example {max-width:100%;padding:var(--s-2) var(--s-3);border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--n-3);color:var(--text-2);font:inherit;font-size:var(--fs-sm);line-height:1.4;text-align:left;cursor:pointer;transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast);}
+.assistant-example:hover {border-color:var(--line-3);background:var(--n-4);color:var(--text-1);}
+@media (prefers-reduced-motion:reduce) {.assistant-result.is-running {animation:none;}.assistant-example {transition:none;}}
 .progress__num {
   font-size: var(--fs-xl);
   font-weight: 500;
@@ -1081,16 +1102,11 @@ dialog::backdrop {
     margin-top: 0;
   }
 }
-@media (max-width: 980px) {
+@media (max-width: 1180px) {
   .btn__label {
     display: none;
   }
-}
-@media (max-width: 760px) {
-  .grid,
-  .col--side {
-    grid-template-columns: 1fr;
-  }
+  /* 一行に並ぶ幅では、接続の文字より入力欄を優先する (文字は読み上げ用に残す) */
   .sync {
     padding: 8px;
   }
@@ -1102,6 +1118,12 @@ dialog::backdrop {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
+/* 一行では入力欄が読めない細さになる幅から、入力欄を 2 行目へ移す */
+@media (max-width: 900px) {
+  :root[data-page='do'] {
+    --top-h: 110px; /* 入力欄があるのは Do だけ。ほかのページは 1 行のまま */
+  }
   .top .wrap {
     flex-wrap: wrap;
   }
@@ -1110,6 +1132,12 @@ dialog::backdrop {
     flex-basis: 100%;
     max-width: none;
     margin-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .grid,
+  .col--side {
+    grid-template-columns: 1fr;
   }
   .hero {
     padding-top: 24px;
@@ -1586,3 +1614,40 @@ dialog::backdrop {
   }
   .tp :focus-visible { outline: 0; }
 }
+
+/* ---------- お知らせ (時間付きの予定が近づいたとき。出し方は 3 つ: 上の帯 #alerts / 右下のカード #alerts-corner / 中央のダイアログ .alert-modal。閉じるまで残る) ---------- */
+#alerts {position:fixed;top:calc(var(--top-h) + var(--s-3));left:50%;z-index:60;display:grid;gap:var(--s-2);width:min(560px,calc(100vw - 2 * var(--s-4)));transform:translateX(-50%);pointer-events:none;}
+#alerts-corner {position:fixed;right:var(--s-4);bottom:var(--s-4);z-index:60;display:grid;gap:var(--s-2);width:min(380px,calc(100vw - 2 * var(--s-4)));pointer-events:none;}
+#alerts-corner .alert {animation-name:alert-up,alert-glow;}
+dialog.alert-modal {width:min(480px,calc(100vw - 2 * var(--s-4)));padding:var(--s-5);}
+.alert-modal__h {margin:0 0 var(--s-4);font-size:var(--fs-lg);font-weight:600;}
+.alert-modal__list {display:grid;gap:var(--s-2);}
+.alert-modal__list .alert {box-shadow:none;animation:none;}
+.alert-modal__foot {display:flex;justify-content:flex-end;margin-top:var(--s-4);}
+.alert {position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s-3);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4);overflow:hidden;border:1px solid var(--accent-line);border-radius:var(--r-lg);background:var(--n-2);box-shadow:var(--pop-shadow);pointer-events:auto;animation:alert-in 420ms var(--ease),alert-glow 1.6s var(--ease) 420ms 2;}
+.alert::before {content:'';position:absolute;inset:0 auto 0 0;width:3px;background:var(--accent-icon);}
+.alert__body {display:grid;gap:2px;min-width:0;}
+.alert__title {display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:var(--fs-md);font-weight:600;line-height:1.4;overflow-wrap:anywhere;}
+.alert__text {color:var(--accent-text);font-size:var(--fs-sm);}
+.alert__actions {display:flex;align-items:center;gap:var(--s-1);}
+@keyframes alert-in {from {opacity:0;transform:translateY(-12px) scale(.98);}}
+@keyframes alert-up {from {opacity:0;transform:translateY(12px) scale(.98);}}
+@keyframes alert-glow {50% {box-shadow:var(--pop-shadow),0 0 0 4px var(--accent-wash),0 0 28px var(--glow);}}
+@media (max-width:560px) {#alerts {left:var(--s-3);right:var(--s-3);width:auto;transform:none;}#alerts-corner {left:var(--s-3);right:var(--s-3);bottom:calc(var(--s-3) + env(safe-area-inset-bottom));width:auto;}.alert {grid-template-columns:minmax(0,1fr) auto;}.alert > .hs-badge {display:none;}}
+@media (prefers-reduced-motion:reduce) {.alert {animation:none;}}
+@media (forced-colors:active) {.alert {border-color:CanvasText;}}
+
+/* ---------- 使い方ツアー (画面全体の透明なダイアログ。.tour__hole の外側だけを暗くして部品を照らし、そばにカードを置く) ---------- */
+dialog.tour {position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;border:0;border-radius:0;background:transparent;box-shadow:none;}
+dialog.tour::backdrop {background:transparent;backdrop-filter:none;}
+.tour__hole {position:absolute;border-radius:var(--r-md);box-shadow:0 0 0 2px var(--accent-icon),0 0 0 200vmax var(--backdrop);pointer-events:none;transition:left var(--t-med) var(--ease),top var(--t-med) var(--ease),width var(--t-med) var(--ease),height var(--t-med) var(--ease);}
+.tour__card {position:absolute;display:grid;gap:var(--s-3);width:min(360px,calc(100vw - 2 * var(--s-4)));box-sizing:border-box;padding:var(--s-5);border:1px solid var(--line-2);border-radius:var(--r-lg);background:var(--n-2);color:var(--text-1);box-shadow:var(--dialog-shadow);transition:left var(--t-med) var(--ease),top var(--t-med) var(--ease);}
+.tour__mascot {display:flex;justify-content:center;}
+.tour__text {display:grid;gap:var(--s-2);}
+.tour__count {color:var(--text-3);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;}
+.tour__text h2 {margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-.01em;}
+.tour__text p {margin:0;color:var(--text-2);font-size:var(--fs-md);line-height:1.65;}
+.tour__foot {display:flex;align-items:center;gap:var(--s-2);}
+.tour__foot .grow {flex:1;}
+@media (prefers-reduced-motion:reduce) {.tour__hole,.tour__card {transition:none;}}
+@media (forced-colors:active) {.tour__hole {outline:2px solid Highlight;}.tour__card {border-color:CanvasText;}}

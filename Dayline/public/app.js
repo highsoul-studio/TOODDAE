@@ -6,6 +6,7 @@ import { renderMarkdown } from '/markdown.js';
 import {PROVIDER_INFO} from '/providers.js';
 import { initDialogs, itemDialog, sectionDialog, confirmDialog, statusDialog, addedToastKey } from '/dialogs.js';
 import { get, post, openEvents, registerRootGuard, prepareRootSwitch, runtime } from '/api.js';
+import * as notify from '/notify.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const icon = ui.icon;
@@ -85,9 +86,21 @@ async function load() {
     clearTimeout(holdTimer);
     if (wait > 0) holdTimer = setTimeout(paint, wait);
     else paint();
+    firstTour();
   } catch {
     paintSync();
   }
+}
+
+// 初回だけ、使い方ツアーを自動で始める (Do を開いていて、最初の一覧を受け取ったあと)。見終えた人には module も読み込まない。
+// 最初の load() は SSE 接続時の load() に追い越されて捨てられることがあるので、「最初に S が入ったとき」に 1 回だけ確かめる
+let tourChecked = false;
+function firstTour() {
+  if (tourChecked) return;
+  tourChecked = true;
+  let seen = true;
+  try { seen = localStorage.getItem('tour') === 'done'; } catch {}
+  if (!seen && document.documentElement.dataset.page === 'do') import('/tour.js').then((m) => m.startTour()).catch(() => {});
 }
 
 function connect() {
@@ -184,6 +197,7 @@ function row(x, { routine = false, defer = true, today = false, groupDate = null
   const chips = [];
   if (x.overdue) chips.push(`<span class="chip chip--over">${icon('calendar')}${esc(t('chip.over', { d: md(x.due) }))}</span>`);
   else if (x.carry > 0) chips.push(`<span class="chip chip--carry">${esc(t('chip.carry', { n: x.carry }))}</span>`);
+  if (x.remind) chips.push(`<span class="chip" data-testid="chip-remind">${icon('bell')}${esc(notify.ownLabel(x.remind))}</span>`);
   if (x.priority) chips.push(`<span class="chip ${x.priority === 'high' || x.priority === 'highest' ? 'chip--prio' : ''}">${icon('flag')}${esc(t(`prio.${x.priority}`))}</span>`);
   const startDate = x.scheduled ?? x.start;
   if (startDate) chips.push(`<span class="chip">${icon('calendar')}${esc(t('chip.start', { d: md(startDate) }))}</span>`);
@@ -254,12 +268,31 @@ function replayStrike(change) {
   for (const p of parts) p?.classList.remove('is-reset');
 }
 
+// hero の「AI ボタン」と「完了数」は、項目が 0 件のあいだ隣り合い、1 件でもあれば両端に離れる。その切り替えを位置の差分で滑らせる。
+// hero は描画のたびに作り直されるので、古い要素の見えている位置 (動いている途中も含む) を先に測り、新しい要素へ引き継ぐ
+const heroMovers=()=>['assistant-launch','progress','progress-bar'].map(id=>$(`#hero [data-testid="${id}"]`)).filter(Boolean);
+const heroEmpty=()=>$('#hero .progress')?.classList.contains('is-empty');
+function heroSnapshot(){return{empty:heroEmpty(),parts:new Map(heroMovers().map(el=>{const run=el.getAnimations().find(item=>item.id==='hero-glide');return[el.dataset.testid,{box:el.getBoundingClientRect(),left:el.offsetLeft,top:el.offsetTop,frames:run?.effect.getKeyframes(),time:run?.currentTime}];}))};}
+function glideHero(before){
+  if(before.empty===undefined||matchMedia('(prefers-reduced-motion: reduce)').matches)return; // 初回表示は動かさない
+  const switched=before.empty!==heroEmpty(),options={id:'hero-glide',duration:560,easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-draw').trim()||'ease'};
+  for(const el of heroMovers()){
+    const old=before.parts.get(el.dataset.testid);
+    if(!old){if(switched)el.animate([{opacity:0},{opacity:1}],options);continue;} // 新しく現れた棒
+    if(!switched&&!old.frames)continue;
+    if(old.frames&&old.left===el.offsetLeft&&old.top===el.offsetTop){el.animate(old.frames,options).currentTime=old.time;continue;} // 行き先が同じなら続きから
+    const box=el.getBoundingClientRect(),x=old.box.left-box.left,y=old.box.top-box.top;
+    if(Math.hypot(x,y)>1)el.animate([{transform:`translate(${x}px,${y}px)`},{transform:'none'}],options);
+  }
+}
+
 function renderHero() {
   const c = counts();
   const [done,total] = S.progress?.total ?? [c.t[0] + c.r[0],c.t[1] + c.r[1]];
   const ratio=total?done/total:0,oldBar=$('[data-testid="progress-bar"]'),oldFill=oldBar?.querySelector('.ticks__fill'),oldGap=oldBar?.querySelector('.ticks__gaps i'),oldWidth=oldBar?.clientWidth||0;
   const previous=oldWidth?Math.max(0,Math.min(1,oldFill.getBoundingClientRect().width/oldWidth)):ratio,wasComplete=oldBar?.classList.contains('is-complete')??(total>0&&done===total),matrix=oldGap?getComputedStyle(oldGap).transform:'none',previousGap=oldGap&&matrix!=='none'?Math.max(0,Math.min(1,Number(matrix.slice(7,-1).split(',')[0])||0)):(wasComplete?0:1),segments=Math.min(total,40);
   const gaps=Array.from({length:Math.max(0,segments-1)},(_,index)=>`<i style="--gap:${index+1};transform:scaleX(${previousGap})"></i>`).join('');
+  const before=heroSnapshot();
   cancelAnimationFrame(progressFrame);
   $('#hero').classList.toggle('is-intro', intro);
   const scrolled = $('#dl-wrap')?.scrollLeft ?? 0; // 再描画しても Day line のスクロール位置を保つ
@@ -267,7 +300,7 @@ function renderHero() {
   $('#hero').innerHTML = `
     <div class="hero__row">
       <div class="hero__date"><h1>${esc(monthDay(S.today))}</h1><span>${esc(weekdayLong(S.today))}</span></div>
-      <div class="progress">
+      <div class="progress${total?'':' is-empty'}">
         <div class="progress__row">
           ${assistantCapable?`<button type="button" class="btn btn--ai assistant-launch" data-testid="assistant-launch">${ui.mascot()}${esc(t('assistant.open'))}</button>`:''}
           <span class="progress__num" data-testid="progress">${done}<small>/${total} ${esc(t('hero.done'))}</small></span>
@@ -284,6 +317,7 @@ function renderHero() {
   const bar=$('[data-testid="progress-bar"]');if(bar){void bar.offsetWidth;progressFrame=requestAnimationFrame(()=>{bar.style.setProperty('--progress',String(ratio));bar.classList.toggle('is-complete',total>0&&done===total);for(const gap of bar.querySelectorAll('.ticks__gaps i'))gap.style.removeProperty('transform');});}
   renderDayline();
   $('#dl-wrap').scrollLeft = scrolled;
+  glideHero(before);
   if (intro) {
     intro = false;
     setTimeout(() => $('#hero').classList.remove('is-intro'), 2600);
@@ -292,11 +326,108 @@ function renderHero() {
 
 const assistantButtons=()=>[$('[data-testid="assistant-launch"]'),document.querySelector('[data-testid="assistant-run"]')].filter(Boolean);
 function paintAssistant(){if(!assistantCapable)return;const button=$('[data-testid="assistant-launch"]'),hint=$('[data-testid="assistant-setup"]'),detail=assistantContext?` ${assistantContext}`:'';for(const control of assistantButtons())ui.restMascot(control,assistantBusy);if(button){button.disabled=assistantBusy||!assistantReady||!!S?.vault.readonly;button.title=assistantReady?assistantContext||t('assistant.open'):t('assistant.setup')+detail;}if(hint){hint.hidden=assistantReady;hint.textContent=t('assistant.setup')+detail;}}
-async function refreshAssistantReady(){if(!assistantCapable)return;const ticket=++assistantRefresh;try{const data=await get('/api/settings');if(ticket!==assistantRefresh)return;assistantReady=!!data.assistantReady;const provider=data.settings?.ai?.provider,mode=data.settings?.ai?.authModes?.[provider]??'apikey',account=data.subscriptions?.[provider]?.accounts?.find(item=>item.active)?.label||data.subscriptions?.[provider]?.label||'';assistantContext=[PROVIDER_INFO[provider]?.label,t(mode==='chatgpt'?'auth.chatgpt':mode==='claudeCode'?'auth.claude':'auth.apiKey'),account].filter(Boolean).join(' · ');}catch{assistantReady=false;assistantContext='';}paintAssistant();}
-const assistantErrorKey=code=>code==='read-only'?'assistant.error.readonly':['test-required','no-consent','settings-changed','readonly'].includes(code)?`assistant.error.${code}`:'assistant.error';
-function assistantDestination(value){if(typeof value==='string')return ['tasks','routine'].includes(value)?t(value==='routine'?'routine.title':'tasks.title'):value;if(!value||typeof value!=='object')return'';const panel=value.panel?t(value.panel==='routine'?'routine.title':'tasks.title'):'',bucket=value.bucket?t(`assistant.destination.${value.bucket}`):'',later=value.later?t('assistant.destination.later'):'';return[panel,value.section,bucket,value.date,later].filter(Boolean).join(' · ');}
-function renderAssistantResult(dialog,data){const box=dialog.querySelector('[data-testid="assistant-result"]');box.replaceChildren();const count=data.results?.length??0,key=data.status==='completed'&&count?'assistant.completed':data.status==='completed'&&data.noops?'assistant.unchanged':data.status==='partial'?'assistant.partial':data.status==='needs-input'?'assistant.needsInput':'assistant.failed',heading=document.createElement('strong');heading.textContent=t(key,{n:count});box.append(heading);if(count){const lines=data.results.map(result=>{const created=result.created??{},name=created.text??created.name??'',where=created.file??created.panel??'';return `- ${result.action?t(`assistant.action.${result.action}`):t(`assistant.tool.${result.tool}`)}${result.action?` · ${t(`assistant.tool.${result.tool}`)}`:''}: ${name}${assistantDestination(result.destination)?` · ${assistantDestination(result.destination)}`:where?` · ${assistantDestination(where)}`:''}`.replace(/\s*\r?\n\s*/g,' ');});const list=document.createElement('div');list.className='markdown';list.innerHTML=renderMarkdown(lines.join('\n'));box.append(list);}if(data.message){const message=document.createElement('div');message.className='markdown';message.innerHTML=renderMarkdown(data.message);box.append(message);}if(data.status==='partial'&&data.error?.changedFiles?.length){const changed=document.createElement('p');changed.textContent=t('assistant.changedFiles',{files:data.error.changedFiles.join(', ')});box.append(changed);}for(const control of assistantButtons())ui.flashMascot(control,data.status==='completed'?'success':data.status==='needs-input'?'question':'notice');if(data.error?.code){const error=document.createElement('p');error.textContent=t(assistantErrorKey(data.error.code));box.append(error);}box.hidden=false;if(count||data.status==='partial'&&data.error?.changedFiles?.length)load();}
-function openAssistant(){if(!assistantCapable||assistantBusy||!assistantReady)return;const ticket=++assistantEpoch,dialog=document.createElement('dialog');dialog.className='assistant-dialog';dialog.dataset.testid='assistant-dialog';dialog.setAttribute('aria-labelledby','assistant-title');dialog.innerHTML=`<form class="form"><h2 id="assistant-title" data-i18n="assistant.title">${esc(t('assistant.title'))}</h2><p class="cf__body" data-i18n="assistant.body">${esc(t('assistant.body'))}</p><label class="field"><span data-i18n="assistant.request">${esc(t('assistant.request'))}</span><textarea class="assistant-input" data-testid="assistant-message" data-i18n-aria="assistant.request" aria-label="${esc(t('assistant.request'))}" maxlength="4000"></textarea></label><div class="assistant-result" data-testid="assistant-result" role="status" aria-live="polite" hidden></div><div class="form__foot"><button type="button" class="btn btn--ghost" data-testid="assistant-cancel" data-i18n="write.cancel">${esc(t('write.cancel'))}</button><span class="grow"></span><button type="submit" class="btn btn--ai" data-testid="assistant-run" data-i18n="assistant.run" disabled>${ui.mascot()}<span>${esc(t('assistant.run'))}</span></button></div><small class="key-hint form__key-hint" data-testid="assistant-key-hint">${esc(t('key.assistantRun'))}</small></form>`;document.body.append(dialog);ui.mountMascots(dialog);const form=dialog.querySelector('form'),input=dialog.querySelector('[data-testid="assistant-message"]'),run=dialog.querySelector('[data-testid="assistant-run"]'),cancel=dialog.querySelector('[data-testid="assistant-cancel"]');input.oninput=()=>{run.disabled=assistantBusy||!input.value.trim();};input.onkeydown=event=>{if(!event.isComposing&&!event.repeat&&(event.metaKey||event.ctrlKey)&&event.key==='Enter'&&input.value.trim()&&!assistantBusy){event.preventDefault();form.requestSubmit();}};const close=()=>{if(assistantBusy)return;assistantEpoch++;ui.unmountMascots(dialog);dialog.close();dialog.remove();};cancel.onclick=close;dialog.oncancel=event=>{if(assistantBusy)event.preventDefault();else close();};form.onsubmit=async event=>{event.preventDefault();const message=input.value.trim();if(!message||assistantBusy||!assistantReady)return;assistantBusy=true;dialog.setAttribute('aria-busy','true');paintAssistant();run.disabled=true;cancel.disabled=true;const request=assistantAttempt?.message===message?assistantAttempt:{message,id:crypto.randomUUID()};assistantAttempt=request;const result=dialog.querySelector('[data-testid="assistant-result"]');result.hidden=false;result.textContent=t('assistant.running');try{const data=await post('/api/assistant/run',{message,requestId:request.id});if(ticket!==assistantEpoch||!dialog.isConnected)return;assistantAttempt=null;renderAssistantResult(dialog,data);input.value='';}catch(error){if(ticket!==assistantEpoch||!dialog.isConnected)return;if(error.status)assistantAttempt=null;result.textContent=t(assistantErrorKey(error.code??error.message));}finally{if(ticket===assistantEpoch&&dialog.isConnected){assistantBusy=false;dialog.removeAttribute('aria-busy');paintAssistant();cancel.disabled=false;run.disabled=!input.value.trim();refreshAssistantReady();}}};dialog.showModal();input.focus();}
+async function refreshAssistantReady(){if(!assistantCapable)return;const ticket=++assistantRefresh;try{const data=await get('/api/settings');if(ticket!==assistantRefresh)return;assistantReady=!!data.assistantReady;const provider=data.settings?.ai?.provider,mode=data.settings?.ai?.authModes?.[provider]??'apikey',account=data.subscriptions?.[provider]?.accounts?.find(item=>item.active)?.label||data.subscriptions?.[provider]?.label||'';assistantContext=[PROVIDER_INFO[provider]?.label,t(mode==='chatgpt'?'auth.chatgpt':'auth.apiKey'),account].filter(Boolean).join(' · ');}catch{assistantReady=false;assistantContext='';}paintAssistant();}
+// 失敗の理由ごとに、次に何をすればよいかを言い分ける (以前はほぼ全部が同じ「完了できませんでした」だった)
+const ASSISTANT_ERRORS={'read-only':'readonly',readonly:'readonly','test-required':'test-required','no-consent':'no-consent','settings-changed':'settings-changed',timeout:'timeout','rate-limit':'rate-limit',auth:'auth',network:'network','tool-limit':'limit','round-limit':'limit','too-large':'limit','item-limit':'limit',truncated:'truncated',busy:'busy'};
+const assistantErrorKey=code=>ASSISTANT_ERRORS[code]?`assistant.error.${ASSISTANT_ERRORS[code]}`:'assistant.error';
+function assistantDestination(value){if(typeof value==='string')return ['tasks','routine'].includes(value)?t(value==='routine'?'routine.title':'tasks.title'):value;if(!value||typeof value!=='object')return'';const panel=value.panel?t(value.panel==='routine'?'routine.title':'tasks.title'):'',bucket=value.bucket?t(`assistant.destination.${value.bucket}`):'',later=value.later?t('assistant.destination.later'):'';return[bucket||panel,value.section,value.date,later].filter(Boolean).join(' · ');}
+// この画面の設定を AI に伝える値 (今どうなっているか) と、AI が変えた設定の読みやすい表記
+function assistantPrefs(){const p=notify.prefs(),flag=value=>value?'on':'off';let daily=true;try{daily=localStorage.getItem('dayline.write.daily')!=='0';}catch{}return{reminders:flag(p.on),reminder_screen:flag(p.banner),reminder_style:p.style,reminder_lead:String(p.lead),reminder_sound:flag(p.sound),reminder_system:flag(p.system),daily_note:flag(daily),theme:document.documentElement.dataset.theme==='dark'?'dark':'light'};}
+const assistantSettingValue=(key,value)=>key==='reminder_style'?t(`remind.style.${value}`):key==='reminder_lead'?t('remind.lead.n',{n:value}):key==='show_tour'?'':t(`assistant.value.${value}`);
+const assistantSettingsLabel=values=>Object.entries(values).map(([key,value])=>[t(`assistant.setting.${key}`),assistantSettingValue(key,value)].filter(Boolean).join(': ')).join(' · ');
+// AI の依頼の「画面側の続き」。設定はこのブラウザに反映し、ルーティンの削除はいつもの確認ダイアログで同意を取ってから消す。戻り値 = ツアーを始めるか
+async function applyAssistantEffects(data){
+  let tour=false;data.results??=[];
+  for(const effect of data.effects??[]){
+    if(effect.type==='settings'){
+      const v=effect.values??{},on=name=>v[name]==='on';
+      if(v.reminders)notify.setPref('on',on('reminders'));
+      if(v.reminder_screen)notify.setPref('banner',on('reminder_screen'));
+      if(v.reminder_sound)notify.setPref('sound',on('reminder_sound'));
+      if(notify.STYLES.includes(v.reminder_style))notify.setPref('style',v.reminder_style);
+      if(notify.LEADS.includes(Number(v.reminder_lead)))notify.setPref('lead',Number(v.reminder_lead));
+      if(v.daily_note){try{localStorage.setItem('dayline.write.daily',on('daily_note')?'1':'0');}catch{}dispatchEvent(new CustomEvent('tooddae-write-prefs'));}
+      if(['light','dark'].includes(v.theme)&&(document.documentElement.dataset.theme==='dark'?'dark':'light')!==v.theme)$('#theme').click();
+      if(v.show_tour==='yes')tour=true;
+    }else if(effect.type==='confirm-delete-routine'&&effect.ref){
+      if(await cancelTask({...effect.ref,text:effect.text}))data.results.push({tool:'delete_routine',action:'deleted',changed:true,created:{text:effect.text}});
+      else data.message=[data.message,t('assistant.deleteDeclined',{title:effect.text})].filter(Boolean).join('\n\n');
+    }
+  }
+  if(data.results.some(result=>result.tool==='note_section'))dispatchEvent(new CustomEvent('tooddae-write-prefs')); // Write の一覧を取り直させる
+  return tour;
+}
+// 結果の中身: 見出し・実際に変わった項目 (receipt)・AI の返事・誤り。件数は changed:true の receipt だけを数える
+function assistantResultNodes(data){
+  const nodes=[],count=data.results?.length??0,key=data.status==='completed'&&count?'assistant.completed':data.status==='completed'&&data.noops?'assistant.unchanged':data.status==='partial'?'assistant.partial':data.status==='needs-input'?'assistant.needsInput':'assistant.failed';
+  // 何も変えずに返事だけがある (質問への答え・確認の質問) ときは、見出しを付けずに返事をそのまま見せる
+  if(!(data.status==='needs-input'&&data.message)){const heading=document.createElement('strong');heading.textContent=t(key,{n:count});nodes.push(heading);}
+  if(count){
+    const lines=data.results.map(result=>{const created=result.created??{},name=result.settings?assistantSettingsLabel(result.settings):created.text??created.name??'',where=created.file??created.panel??'';return `- ${result.action?t(`assistant.action.${result.action}`):t(`assistant.tool.${result.tool}`)}${result.action?` · ${t(`assistant.tool.${result.tool}`)}`:''}: ${name}${assistantDestination(result.destination)?` · ${assistantDestination(result.destination)}`:where?` · ${assistantDestination(where)}`:''}`.replace(/\s*\r?\n\s*/g,' ');});
+    const list=document.createElement('div');list.className='markdown';list.innerHTML=renderMarkdown(lines.join('\n'));nodes.push(list);
+  }
+  if(data.message){const message=document.createElement('div');message.className='markdown';message.innerHTML=renderMarkdown(data.message);nodes.push(message);}
+  if(data.status==='partial'&&data.error?.changedFiles?.length){const changed=document.createElement('p');changed.textContent=t('assistant.changedFiles',{files:data.error.changedFiles.join(', ')});nodes.push(changed);}
+  if(data.error?.code){const error=document.createElement('p');error.textContent=t(assistantErrorKey(data.error.code));nodes.push(error);}
+  return nodes;
+}
+function renderAssistantResult(dialog,data){
+  const box=dialog.querySelector('[data-testid="assistant-result"]'),count=data.results?.length??0;
+  box.replaceChildren(...assistantResultNodes(data));box.hidden=false;
+  for(const control of assistantButtons())ui.flashMascot(control,data.status==='completed'?'success':data.status==='needs-input'?'question':'notice');
+  if(count||data.status==='partial'&&data.error?.changedFiles?.length)load();
+}
+// 次の依頼に添える、直前のやり取りの要約 (文字だけ)。項目の ID は依頼ごとに変わるので入れない
+const assistantSummary=data=>[data.message,...(data.results??[]).map(result=>`[${result.action??result.tool}] ${result.created?.text??result.created?.name??''}`.trim()),data.error?.code?`[error] ${data.error.code}`:''].filter(Boolean).join('\n').slice(0,3000)||'(no reply)';
+function openAssistant(){
+  if(!assistantCapable||assistantBusy||!assistantReady)return;
+  const ticket=++assistantEpoch,dialog=document.createElement('dialog'),history=[]; // history: このダイアログを開いている間の会話。閉じると消える
+  dialog.className='assistant-dialog';dialog.dataset.testid='assistant-dialog';dialog.setAttribute('aria-labelledby','assistant-title');
+  const examples=['assistant.ex1','assistant.ex2','assistant.ex3','assistant.ex4','assistant.ex5'].map(key=>`<button type="button" class="assistant-example" data-testid="assistant-example">${esc(t(key))}</button>`).join('');
+  dialog.innerHTML=`<form class="form"><h2 id="assistant-title" data-i18n="assistant.title">${esc(t('assistant.title'))}</h2><p class="cf__body" data-i18n="assistant.body">${esc(t('assistant.body'))}</p><div class="assistant-examples" data-testid="assistant-examples"><span>${esc(t('assistant.examples'))}</span><div>${examples}</div></div><div class="assistant-log" data-testid="assistant-log" hidden><div class="assistant-result" data-testid="assistant-result" role="status" aria-live="polite" hidden></div></div><label class="field"><span data-i18n="assistant.request">${esc(t('assistant.request'))}</span><textarea class="assistant-input" data-testid="assistant-message" data-i18n-aria="assistant.request" aria-label="${esc(t('assistant.request'))}" placeholder="${esc(t('assistant.placeholder'))}" maxlength="4000"></textarea></label><div class="form__foot"><button type="button" class="btn btn--ghost" data-testid="assistant-cancel" data-i18n="write.cancel">${esc(t('write.cancel'))}</button><span class="grow"></span><button type="submit" class="btn btn--ai" data-testid="assistant-run" data-i18n="assistant.run" disabled>${ui.mascot()}<span>${esc(t('assistant.run'))}</span></button></div><small class="key-hint form__key-hint" data-testid="assistant-key-hint">${esc(t('key.assistantRun'))}</small></form>`;
+  document.body.append(dialog);ui.mountMascots(dialog);
+  const form=dialog.querySelector('form'),input=dialog.querySelector('[data-testid="assistant-message"]'),run=dialog.querySelector('[data-testid="assistant-run"]'),cancel=dialog.querySelector('[data-testid="assistant-cancel"]'),log=dialog.querySelector('[data-testid="assistant-log"]'),result=dialog.querySelector('[data-testid="assistant-result"]'),examplesBox=dialog.querySelector('[data-testid="assistant-examples"]');
+  let answered=false,awaiting=null,slow=0; // answered: result に直前の依頼への返事が入っている (次の依頼で記録へ移す) / awaiting: 返事待ちの依頼の吹き出しが出ている
+  const bubble=(className,testid,nodes)=>{const el=document.createElement('div');el.className=`assistant-turn ${className}`;el.dataset.testid=testid;el.append(...nodes);log.insertBefore(el,result);return el;};
+  const scrollLog=()=>{log.scrollTop=log.scrollHeight;};
+  input.oninput=()=>{run.disabled=assistantBusy||!input.value.trim();};
+  input.onkeydown=event=>{if(!event.isComposing&&!event.repeat&&(event.metaKey||event.ctrlKey)&&event.key==='Enter'&&input.value.trim()&&!assistantBusy){event.preventDefault();form.requestSubmit();}};
+  for(const example of dialog.querySelectorAll('[data-testid="assistant-example"]'))example.onclick=()=>{if(assistantBusy)return;input.value=example.textContent;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();};
+  const close=()=>{if(assistantBusy)return;assistantEpoch++;clearTimeout(slow);ui.unmountMascots(dialog);dialog.close();dialog.remove();};
+  cancel.onclick=close;dialog.oncancel=event=>{if(assistantBusy)event.preventDefault();else close();};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const message=input.value.trim();
+    if(!message||assistantBusy||!assistantReady)return;
+    assistantBusy=true;dialog.setAttribute('aria-busy','true');paintAssistant();run.disabled=true;cancel.disabled=true;
+    // 送信に失敗した同じ文面の再送は、同じ requestId・同じ吹き出しを使う (二重に作らない・二重に並べない)
+    const retry=assistantAttempt?.message===message,request=retry?assistantAttempt:{message,id:crypto.randomUUID(),history:history.slice(-12),prefs:assistantPrefs()};
+    assistantAttempt=request;
+    if(answered){bubble('assistant-turn--ai','assistant-reply',[...result.childNodes]);answered=false;}
+    if(awaiting)awaiting.textContent=message;else awaiting=bubble('assistant-turn--user','assistant-user',[document.createTextNode(message)]);
+    examplesBox.hidden=true;log.hidden=false;result.hidden=false;result.classList.add('is-running');result.textContent=t('assistant.running');scrollLog();
+    clearTimeout(slow);slow=setTimeout(()=>{if(assistantBusy&&dialog.isConnected)result.textContent=t('assistant.runningLong');},20000);
+    try{
+      const data=await post('/api/assistant/run',{message,requestId:request.id,prefs:request.prefs,...(request.history.length?{history:request.history}:{})});
+      if(ticket!==assistantEpoch||!dialog.isConnected)return;
+      const tour=await applyAssistantEffects(data);
+      if(ticket!==assistantEpoch||!dialog.isConnected)return;
+      assistantAttempt=null;result.classList.remove('is-running');renderAssistantResult(dialog,data);answered=true;awaiting=null;
+      if(tour)setTimeout(()=>{if(!dialog.isConnected||assistantBusy)return;cancel.click();import('/tour.js').then(m=>m.startTour({force:true})).catch(()=>{});},900); // 返事を読める間を置いてから、ダイアログを閉じて案内を始める
+      history.push({role:'user',text:message.slice(0,3000)},{role:'assistant',text:assistantSummary(data)});
+      input.value='';scrollLog();
+    }catch(error){
+      if(ticket!==assistantEpoch||!dialog.isConnected)return;
+      if(error.status)assistantAttempt=null;
+      result.classList.remove('is-running');result.textContent=t(assistantErrorKey(error.code??error.message));
+      if(error.status){answered=true;awaiting=null;history.push({role:'user',text:message.slice(0,3000)},{role:'assistant',text:`[error] ${error.code??error.message??'failed'}`.slice(0,200)});}
+    }finally{
+      clearTimeout(slow);
+      if(ticket===assistantEpoch&&dialog.isConnected){assistantBusy=false;dialog.removeAttribute('aria-busy');paintAssistant();cancel.disabled=false;run.disabled=!input.value.trim();refreshAssistantReady();}
+    }
+  };
+  dialog.showModal();input.focus();
+}
 
 function renderDayline() {
   const wrap = $('#dl-wrap');
@@ -532,7 +663,7 @@ async function cancelTask(x) {
   const routine = x.kind === 'routine';
   const ok = await confirmDialog({
     title: t(routine ? 'cf.routine.title' : 'cf.task.title'),
-    body: t(routine ? 'cf.routine.body' : 'cf.task.body'),
+    body: t(routine ? 'cf.routine.body' : 'cf.task.body', { title: plain(x.text ?? '') }),
     yes: t(routine ? 'btn.deleteRoutine' : 'btn.cancelTask'),
   });
   if (!ok) return false;
@@ -734,34 +865,49 @@ document.addEventListener('keydown', (e) => {
 $('#sync').onclick = () => statusDialog(ctx);
 $('#folder').onclick = async () => { try { await post('/api/runtime/reveal', {}); } catch { statusDialog(ctx); } };
 
-// ---------- 通知 (タブを開いている間だけ。開始10分前) ----------
+// ---------- お知らせ (タブを開いている間だけ。時刻の N 分前から。出し方は Set の「お知らせ」: 画面のバナー / OS の通知 / 音) ----------
 const bell = $('#bell');
-let notifyOn = localStorage.getItem('notify') === '1' && globalThis.Notification?.permission === 'granted';
-bell.setAttribute('aria-pressed', String(notifyOn));
-bell.onclick = async () => {
-  if (!globalThis.Notification) return toast(t('bell.unsupported'));
-  if (!notifyOn && (await Notification.requestPermission()) !== 'granted') return toast(t('bell.denied'));
-  notifyOn = !notifyOn;
-  localStorage.setItem('notify', notifyOn ? '1' : '0');
-  bell.setAttribute('aria-pressed', String(notifyOn));
-  toast(t(notifyOn ? 'bell.on' : 'bell.off'));
+const paintBell = () => bell.setAttribute('aria-pressed', String(notify.prefs().on));
+paintBell();
+addEventListener('tooddae-notify-prefs', () => { paintBell(); if (!notify.prefs().on) checkReminders(); }); // OFF にしたら、出ているお知らせも片付ける
+bell.onclick = () => {
+  const on = !notify.prefs().on;
+  notify.setPref('on', on);
+  toast(on ? t('bell.on', { n: notify.prefs().lead }) : t('bell.off'));
+  if (on) checkReminders();
 };
+// 予定の見分け方は内容 (時刻つきの本文) で決める。id は「ファイル:行番号」なので、ほかの行の追加・削除でずれて別の予定を指す
+const remindKey = (x) => `${S.today}|${x.kind}|${x.text}`;
 function checkReminders() {
-  if (!notifyOn || !S) return;
+  const p = notify.prefs();
+  if (!S) return;
+  if (!p.on) return notify.keepOnly(new Set());
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const seen = new Set(JSON.parse(sessionStorage.getItem('notified') || '[]'));
+  const seen = new Set(JSON.parse(sessionStorage.getItem('notified') || '[]')), current = new Set();
   for (const x of S.timeline) {
     if (x.segment?.startedPrevious) continue; // 前日から続く区間を、今日の開始通知として再通知しない
     const until = !x.time.start; // 終了だけ (〜12:00): その時刻が締切
     const at = x.time.start ?? x.time.end;
     const lead = toMin(at) - nowMin;
-    const key = `${S.today}|${x.id}|${at}`;
-    if (x.done || lead < 0 || lead > 10 || seen.has(key)) continue;
+    const key = remindKey(x);
+    const own = notify.parseOwn(x.remind); // その項目だけの出し方 (🔔 modal 5m)。無い部分は Set の既定
+    if (x.done || lead < -5 || own.style === 'off') continue; // 完了した・時刻を過ぎて 5 分たった・知らせない にした予定
+    current.add(key);
+    if (lead < 0 || lead > (own.lead ?? p.lead) || seen.has(key)) continue;
     seen.add(key);
     const body = until ? (lead ? t('notif.dueSoon', { n: lead }) : t('notif.dueNow')) : lead ? t('notif.soon', { n: lead }) : t('notif.now');
-    new Notification(`${until ? `〜${at}` : at} ${plain(x.text.replace(new RegExp(TIME_SRC), '')).trim() || plain(x.text)}`, { body, tag: key });
+    const title = `${until ? `〜${at}` : at} ${plain(x.text.replace(new RegExp(TIME_SRC), '')).trim() || plain(x.text)}`;
+    // バナーの「完了」: 押した時点の一覧から同じ予定を探し直す。もう無ければ、何も完了にせずに知らせる
+    const onDone = S.vault.readonly ? null : () => {
+      render();
+      const same = S.timeline.filter((y) => remindKey(y) === key), item = byId.get(same.find((y) => !y.done)?.id);
+      if (item) toggleTask(item);
+      else if (!same.length) { toast(t('e.conflict')); load(); }
+    };
+    notify.remind({ key, title, body, onDone, style: own.style });
   }
+  notify.keepOnly(current); // 上の条件に加えて、消された・時刻や題名が変わった予定のお知らせも片付ける
   sessionStorage.setItem('notified', JSON.stringify([...seen]));
 }
 

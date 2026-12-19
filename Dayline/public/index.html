@@ -42,7 +42,7 @@
     <button type="button" class="btn btn--ghost lang" id="lang" data-testid="lang-button" aria-haspopup="listbox" data-i18n-aria="lang.label" data-i18n-title="lang.label"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span class="btn__label" id="lang-name">日本語</span></button>
     <button type="button" class="btn btn--ghost folder" id="folder" data-testid="folder-button"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="btn__label" id="folder-name"></span></button>
     <button type="button" class="sync" id="sync" data-testid="sync-pill" data-state="retry"><i class="sync__dot"></i><span class="sync__text" id="sync-text"></span></button>
-    <button type="button" class="icon-btn" id="bell" aria-pressed="false" data-i18n-aria="bell.label" data-i18n-title="bell.title"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></button>
+    <button type="button" class="icon-btn" id="bell" data-testid="bell" aria-pressed="false" data-i18n-aria="bell.label" data-i18n-title="bell.title"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></button>
   </div>
 </div></header>
 
@@ -63,6 +63,8 @@
 <dialog id="sec" data-testid="section-dialog" aria-labelledby="sec-h"></dialog>
 <dialog id="status" data-testid="status-dialog" aria-labelledby="status-h"></dialog>
 <dialog id="root-changed" data-testid="root-changed-dialog" aria-labelledby="root-changed-h"></dialog>
+<div id="alerts" data-testid="alerts" role="region" data-i18n-aria="notif.region"></div>
+<div id="alerts-corner" data-testid="alerts-corner" role="region" data-i18n-aria="notif.region"></div>
 <div id="toasts" data-testid="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>

@@ -17,6 +17,13 @@ test.describe('観点: 上部バーの構成', () => {
     expect(await dayline.langButton.evaluate((el) => el.previousElementSibling?.getAttribute('data-testid'))).toBe('theme-toggle');
   });
 
+  for (const width of [770, 820, 910, 1000, 1190]) {
+    test(`パターン: 幅 ${width}px でも、クイック入力は文が読める幅を保つ`, async ({ dayline, page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await dayline.quickWidth()).toBeGreaterThan(200);
+    });
+  }
+
   test('パターン: 同期ピルは接続中 (live) を示す', async ({ dayline }) => {
     await expect(dayline.syncPill).toHaveAttribute('data-state', 'live');
   });

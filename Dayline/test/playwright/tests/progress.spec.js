@@ -26,4 +26,30 @@ test.describe('観点: hero progress direction and completion merge',()=>{
     await dayline.taskCheck('30만원 이체').click();
     await expect(dayline.progressNum).toContainText('1/2');
   });
+
+  test('パターン: 0 件では AI ボタンが完了数の隣にあり、1 件目で左へ滑らかに離れ、0 件に戻ると隣へ戻る',async({dayline,vault})=>{
+    progressVault(vault,0,0);await dayline.open({withTasks:false});
+    const near=await dayline.heroGap();expect(near).toBeGreaterThan(8);expect(near).toBeLessThan(24);
+    for(const direction of ['up','down']){
+      await dayline.startHeroGapSampling();progressVault(vault,direction==='up'?1:0,0);
+      await expect(dayline.progressNum).toContainText(direction==='up'?'0/1':'0/0');
+      const samples=await dayline.heroGapSamples(),gaps=samples.map(item=>item.gap),end=gaps.at(-1);
+      if(direction==='up'){expect(end).toBeGreaterThan(near+40);expect(samples.at(-1).button).toBeLessThan(samples[0].button-40);}else expect(Math.abs(end-near)).toBeLessThan(1);
+      expect(monotonic(gaps,direction,1)).toBe(true);expect(distinct(gaps.map(gap=>gap/1000))).toBeGreaterThan(8);
+    }
+  });
+
+  test('パターン: 動いている途中で画面が作り直されても、AI ボタンは跳ばずに続きから動く',async({dayline,vault})=>{
+    progressVault(vault,0,0);await dayline.open({withTasks:false});await dayline.startHeroGapSampling(2500);
+    await dayline.quickInput.fill('first');await dayline.quickInput.press('Enter'); // 自分の描画 + SSE の反映で 2 回以上作り直される
+    await expect(dayline.progressNum).toContainText('0/1');
+    const gaps=(await dayline.heroGapSamples()).map(item=>item.gap);
+    expect(monotonic(gaps,'up',1)).toBe(true);expect(distinct(gaps.map(gap=>gap/1000))).toBeGreaterThan(8);
+  });
+
+  test('パターン: reduced motion では AI ボタンの位置が途中を挟まず切り替わる',async({dayline,vault,page})=>{
+    await page.emulateMedia({reducedMotion:'reduce'});progressVault(vault,0,0);await dayline.open({withTasks:false});
+    await dayline.startHeroGapSampling();progressVault(vault,1,0);await expect(dayline.progressNum).toContainText('0/1');
+    expect(distinct((await dayline.heroGapSamples()).map(item=>item.gap/1000))).toBe(2);
+  });
 });

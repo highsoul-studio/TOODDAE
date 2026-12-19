@@ -1,5 +1,5 @@
 // テストの土台 (チームの e2e 規約: データはテストごとに独立、共有データは fixture で読み込む)。
-//  - server  (worker ごと): 一時 vault + Dayline サーバを自前で立てる。実際の vault (~/TASK-Manager) と 4317 のサーバには触れない
+//  - server  (worker ごと): 一時 vault + Dayline サーバを自前で立てる。実際の vault (~/TOODDAE/default など) と 4317 のサーバには触れない
 //  - vault   (テストごと): 初期状態へ戻した一時 vault
 //  - page    : ブラウザのコンソールエラー / 例外が 1 件でもあればそのテストを失敗にする (全テスト共通の規則)
 //  - dayline : 画面の操作をまとめた Page Object
@@ -101,13 +101,15 @@ export const test = base.extend({
     { scope: 'worker' },
   ],
   // 自分でサーバを立てたり止めたりしたいテスト用 (落ちたあとの復帰など)。終わったら残りを片付ける
-  spawnServer: async ({ server }, use) => {
+  spawnServer: async ({ server, page }, use) => {
     const started = [];
     await use(async (opts) => {
       const s = await startServer(server.vault.root, opts);
       started.push(s);
       return s;
     });
+    // 先にページを離れさせる。つないだままサーバを止めると、SSE が切れたエラーがコンソールに残り、終わったテストが失敗になる
+    await page.goto('about:blank').catch(() => {}); // 片付けなので、離れられなくてもテストの結果は変えない
     for (const s of started) { s.proc.kill(); fs.rmSync(s.runtimeHome, { recursive: true, force: true }); }
   },
   // 想定どおりに出るコンソールエラー (サーバを止めたときの接続エラーなど) を、そのテストだけ許す
@@ -125,10 +127,17 @@ export const test = base.extend({
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     // Firefox は、EventSource を持つページから離れるとき (別の URL へ移る・タブを閉じる) 必ずこのログを出す (こちらで閉じても出る)。ユーザーには見えない無害なもの
     const firefoxNavigationNoise = /The connection to .*\/api\/events was interrupted while the page was loading/;
-    page.on('console', (m) => m.type() === 'error' && !firefoxNavigationNoise.test(m.text()) && !allowedConsoleErrors.some((re) => re.test(m.text())) && errors.push(`console.error: ${m.text()}`));
+    // モデル一覧の取得中に設定が変わると、サーバは古い結果を 409 で断り、画面もその応答を捨てる (想定どおりの動き)
+    const overtakenCatalog = (m) => /status of 409/.test(m.text()) && m.location().url.endsWith('/api/ai/models');
+    page.on('console', (m) => m.type() === 'error' && !overtakenCatalog(m) && !firefoxNavigationNoise.test(m.text()) && !allowedConsoleErrors.some((re) => re.test(m.text())) && errors.push(`console.error: ${m.text()} ${m.location().url}`));
     // アプリの既定の言語は English。既存のテストは「保存された言語が無いときは日本語」を前提に書かれているので、ここで日本語を既定にそろえる (初回起動の既定は topbar.spec.js が個別に確かめる)
     await page.addInitScript(() => { try { if (localStorage.getItem('lang') === null) localStorage.setItem('lang', 'ja'); } catch {} });
+    // 初回のツアーは画面全体を覆い、お知らせのバナーは時計しだいで出る。既存のテストはどちらも無い前提なので、既定で「見終えた・お知らせ OFF」にそろえる
+    // (ツアーとお知らせは guide.spec.js が、この既定を外して個別に確かめる)
+    await page.addInitScript(() => { try { if (localStorage.getItem('tour') === null) localStorage.setItem('tour', 'done'); if (localStorage.getItem('notify') === null) localStorage.setItem('notify', '0'); } catch {} });
     await use(page);
+    // テストの最後の操作が起こした取得がまだ途中だと、偽の応答を作る処理が「もう閉じたページ」に触れて失敗する。画面の不具合ではないので、終わったあとの分だけ無視する
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     expect(errors, 'ブラウザのコンソールにエラーが出ていない').toEqual([]);
   },
   dayline: async ({ page, vault, browserName }, use) => {

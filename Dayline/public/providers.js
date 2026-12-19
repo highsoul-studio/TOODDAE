@@ -20,4 +20,4 @@ export function effortLevels(provider, model) {
   return known ? info.efforts : [];
 }
 
-export const AUTH_MODES = Object.fromEntries(PROVIDERS.map(p => [p, p === 'openai' ? ['apikey', 'chatgpt'] : p === 'anthropic' ? ['apikey', 'claudeCode'] : ['apikey']]));
+export const AUTH_MODES = Object.fromEntries(PROVIDERS.map(p => [p, p === 'openai' ? ['apikey', 'chatgpt'] : ['apikey']]));

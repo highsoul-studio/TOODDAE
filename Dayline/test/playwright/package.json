@@ -2,7 +2,7 @@
   "name": "dayline-e2e",
   "private": true,
   "type": "module",
-  "description": "Dayline の画面テスト (Playwright)。アプリ本体は依存 0 のまま、ここだけに開発用の依存を置く。",
+  "description": "Browser tests for TOODDAE (Playwright). The app itself stays dependency-free; development dependencies live only here.",
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",

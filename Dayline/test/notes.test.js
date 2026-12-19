@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as V from '../lib/vault.js';
 import { NoteConflict, deleteNote, hashOf, listHistory, listNotes, readHistory, readNote, restoreHistory, splitTitle, writeNote } from '../lib/notes.js';
+import * as N from '../lib/notes.js';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'dl-notes-'));
 const D = '2026-10-06';
@@ -274,5 +275,62 @@ test('S2 AI note guard rechecks after held lock and immediately before atomic re
     const deleted = await deleteNote(root, D, saved.hash);
     await restoreHistory(root, D, deleted.undo.id, deleted.undo.base);
     assert.equal((await readNote(root, D)).text, 'ordinary autosave');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+// ---------- セクション (ノートのまとまり) ----------
+test('note sections: add / assign / filter / rename / delete keep note files byte-identical and survive a corrupt index', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tooddae-note-sections-'));
+  try {
+    const a = await N.createNote(root, '2026-10-07', 'en'), b = await N.createNote(root, '2026-10-07', 'en');
+    await N.writeNote(root, '2026-10-06', '# Older\n\nbody', (await N.readNote(root, '2026-10-06')).hash);
+    const bytes = async () => Promise.all([a.noteId, b.noteId, '2026-10-06'].map(id => fs.readFile(path.join(root, 'Write', `${id}.md`), 'utf8')));
+    const before = await bytes();
+    assert.deepEqual((await N.searchNotes(root, {})).sections, []);
+    assert.deepEqual(await N.sectionOp(root, { op: 'add', name: '  Work   notes ' }), { sections: ['Work notes'] });
+    await N.sectionOp(root, { op: 'add', name: 'Ideas' });
+    await assert.rejects(N.sectionOp(root, { op: 'add', name: 'Ideas' }), /exists/);
+    for (const bad of ['', '   ', 'x'.repeat(61), 'a\u0000b', 7]) await assert.rejects(N.sectionOp(root, { op: 'add', name: bad }), /bad section/);
+    await N.sectionOp(root, { op: 'assign', noteId: a.noteId, name: 'Work notes' });
+    await N.sectionOp(root, { op: 'assign', noteId: '2026-10-06', name: 'Ideas' });
+    await assert.rejects(N.sectionOp(root, { op: 'assign', noteId: b.noteId, name: 'Missing' }), V.Conflict);
+    await assert.rejects(N.sectionOp(root, { op: 'assign', noteId: '../escape', name: 'Ideas' }), /bad date or noteId/);
+    // 一覧: セクション名が付き、section で絞れる。絞り込みはページ送り (cursor) とも両立する
+    const all = await N.searchNotes(root, {});
+    assert.deepEqual(all.sections, ['Work notes', 'Ideas']);
+    assert.equal(all.notes.find(n => n.noteId === a.noteId).section, 'Work notes'); assert.equal(all.notes.find(n => n.noteId === b.noteId).section, undefined);
+    assert.deepEqual((await N.searchNotes(root, { section: 'Work notes' })).notes.map(n => n.noteId), [a.noteId]);
+    assert.deepEqual((await N.searchNotes(root, { section: 'Ideas', q: 'older' })).notes.map(n => n.noteId), ['2026-10-06']);
+    assert.deepEqual((await N.searchNotes(root, { section: 'Ideas', q: 'nothing' })).notes, []);
+    const paged = await N.searchNotes(root, { limit: 1 }); assert.ok(paged.nextCursor);
+    await assert.rejects(N.searchNotes(root, { limit: 1, section: 'Ideas', cursor: paged.nextCursor }), /bad cursor/); // cursor は絞り込みごと
+    // 名前の変更は対応ごと移る。削除してもノートは消えず、セクションなしへ戻る
+    await N.sectionOp(root, { op: 'rename', name: 'Work notes', to: 'Work' });
+    await assert.rejects(N.sectionOp(root, { op: 'rename', name: 'Work', to: 'Ideas' }), /exists/);
+    assert.deepEqual((await N.searchNotes(root, { section: 'Work' })).notes.map(n => n.noteId), [a.noteId]);
+    await N.sectionOp(root, { op: 'delete', name: 'Work' });
+    const after = await N.searchNotes(root, {});
+    assert.deepEqual(after.sections, ['Ideas']); assert.equal(after.notes.length, 3); assert.equal(after.notes.find(n => n.noteId === a.noteId).section, undefined);
+    await N.sectionOp(root, { op: 'assign', noteId: '2026-10-06', name: '' });
+    assert.equal((await N.searchNotes(root, { section: 'Ideas' })).notes.length, 0);
+    assert.deepEqual(await bytes(), before);
+    // 壊れた対応表: 一覧は「セクションなし」で出し続け、変更は断り、ファイルは上書きしない
+    const index = path.join(root, '.dayline/write-sections.json');
+    await fs.writeFile(index, '{broken');
+    assert.deepEqual((await N.searchNotes(root, {})).sections, []); assert.equal((await N.searchNotes(root, {})).notes.length, 3);
+    await assert.rejects(N.sectionOp(root, { op: 'add', name: 'New' }));
+    assert.equal(await fs.readFile(index, 'utf8'), '{broken');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('an emptied UUID note stays in the list (it used to vanish while its file remained); empty date-only files stay hidden', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tooddae-note-empty-'));
+  try {
+    const created = await N.createNote(root, '2026-10-07', 'en');
+    await N.writeNote(root, created.noteId, '', created.hash);
+    await fs.writeFile(path.join(root, 'Write', '2026-10-06.md'), '');
+    const { notes } = await N.searchNotes(root, {});
+    assert.deepEqual(notes.map(n => [n.noteId, n.title, n.excerpt]), [[created.noteId, '', '']]);
+    assert.deepEqual((await N.searchNotes(root, { q: '2026-10-07' })).notes.map(n => n.noteId), [created.noteId]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

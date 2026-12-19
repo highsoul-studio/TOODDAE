@@ -8,10 +8,82 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const only = process.argv[2];
+const only = process.argv[2]?.split(','); // 名前の一部。カンマ区切りで複数
 
 // edits: [ファイル, 探す文字列, 置き換える文字列, 出現回数 (既定 1)]。回数が合わなければ「変異が当たっていない」として失敗にする (古い変異が黙って素通りしないように)
 const MUTANTS = [
+  { name: 'receipt-names-two-places', why: 'A receipt for an Inbox or Upcoming item must not also say "Today"', tests: ['ui-polish'], grep: '8개 tool receipt', edits: [
+    ['public/app.js', 'return[bucket||panel,', 'return[panel,bucket,'],
+  ] },
+  { name: 'narrow-topbar-squeezes-quick-input', why: 'Up to 1180 px the connection text must give its room to the quick input', tests: ['topbar'], grep: '幅 1000px', edits: [
+    ['public/styles.css', '@media (max-width: 1180px) {\n  .btn__label {', '@media (max-width: 980px) {\n  .btn__label {'],
+  ] },
+  { name: 'tour-lost-to-overtaken-load', why: 'The first load() is dropped when the SSE-open load() overtakes it; the tour must start from the first accepted state', tests: ['guide'], grep: '最初の取得が追い越されても', edits: [
+    ['public/app.js', "    firstTour();\n  } catch {", "    if (n === 1) firstTour();\n  } catch {"],
+  ] },
+  { name: 'set-nav-highlight-reverts', why: 'Choosing the last Set section must keep its highlight although it cannot scroll to the top', tests: ['guide'], grep: '7 つのセクション', edits: [
+    ['public/settings.js', 'if(Date.now()<hold)return;', ''],
+  ] },
+  { name: 'reminder-done-hits-another-row', why: 'Done on a reminder must complete the reminded item, not whatever row now has its old line number', tests: ['reminder-styles'], grep: '「完了」はその予定だけ', edits: [
+    ['public/app.js', "item = byId.get(same.find((y) => !y.done)?.id);", 'item = byId.get(x.id);'],
+  ] },
+  { name: 'reminder-outlives-its-item', why: 'A reminder card must go away when its item is deleted', tests: ['reminder-styles'], grep: '予定が消されたら', edits: [
+    ['public/app.js', '  notify.keepOnly(current); // 上の', '  // 上の'],
+  ] },
+  { name: 'reminder-outlives-the-bell', why: 'Turning reminders off must clear the cards on screen', tests: ['reminder-styles'], grep: 'ベルで OFF にすると、出ている', edits: [
+    ['public/app.js', 'if (!p.on) return notify.keepOnly(new Set());', 'if (!p.on) return;'],
+  ] },
+  { name: 'routine-delete-does-not-name-it', why: 'The delete confirmation the assistant opens must say which routine', tests: ['reminder-styles'], grep: 'やめれば残る', edits: [
+    ['public/app.js', 'cancelTask({...effect.ref,text:effect.text})', 'cancelTask(effect.ref)'],
+  ] },
+  { name: 'tour-replay-drops-the-ai-step', why: 'A replay from Set must wait until Do is visible before choosing the steps', tests: ['guide'], grep: 'Set のヘルプから見直せる', edits: [
+    ['public/tour.js', '(tasks?.childElementCount && visible(tasks))', 'tasks?.childElementCount'],
+  ] },
+  { name: 'open-note-keeps-old-section-name', why: 'When the assistant renames a note section, the open note must show the new name', tests: ['write-notes'], grep: 'AI がセクションの名前を変えたら', edits: [
+    ['public/write.js', '{note.section=section;paintSection();}', '{}'],
+  ] },
+  { name: 'reminder-mark-eats-title-words', why: 'Only a mark after the title counts: "🔔 off-site" and "🔔 15m run" are titles', unit: ['test/vault.test.js'], grep: 'reminder mark', edits: [
+    ['lib/vault.js', '(?=\\s*(?:$|🔁)|\\s+#\\S)', '\\b'],
+  ] },
+  { name: 'reminder-mark-hides-priority', why: 'The Obsidian Tasks plugin reads its marks from the end of the line, so 🔔 goes before the priority', unit: ['test/vault.test.js'], grep: 'reminder mark', edits: [
+    ['lib/vault.js', "  if (f.priority) parts.push(PRIO_EMOJI[f.priority]);\n", ''],
+    ['lib/vault.js', '  const parts = [text];\n', "  const parts = [text];\n  if (f.priority) parts.push(PRIO_EMOJI[f.priority]);\n"],
+  ] },
+  { name: 'assistant-reuses-a-cancelled-id', why: 'An id must never move to another item, or the wrong task gets completed', unit: ['test/assistant.test.js'], grep: 'id of a cancelled task', edits: [
+    ['lib/assistant.js', '${++items.seq}', '${items.refs.size+1}'],
+  ] },
+  { name: 'assistant-one-bad-turn-ends-the-run', why: 'Several invalid calls in one turn are one mistake: the model has not seen the reasons yet', unit: ['test/assistant.test.js'], grep: 'many invalid calls in one turn', edits: [
+    ['lib/assistant.js', 'if(struck!==round){struck=round;errors++;}', 'errors++;'],
+  ] },
+  { name: 'assistant-missing-section-is-done', why: 'Renaming or deleting a section that does not exist must not be reported as already done', unit: ['test/assistant.test.js'], grep: 'section that does not exist', edits: [
+    ['lib/assistant.js', 'if(!spec.error&&!spec.order.includes(args.name))throw', 'if(false)throw'],
+  ] },
+  { name: 'assistant-always-sends-note-titles', why: 'Note titles leave the computer only when the request is about notes', unit: ['test/assistant.test.js'], grep: 'v3 edit_section renames', edits: [
+    ['lib/assistant.js', 'now,sections,items,prefs}));', 'now,sections,items,prefs:{...prefs,n:(await listNotes(root,notes,"")).notes}}));'],
+  ] },
+  { name: 'note-badge-covers-title', why: 'The section badge of a note card must not sit on its title', tests: ['write-notes'], grep: 'バッジは題名にも抜粋にも重ならない', edits: [
+    ['public/pages.css', '.note-link__section {grid-column:2;', '.note-link__section {position:absolute;top:var(--s-2);right:var(--s-2);'],
+  ] },
+  { name: 'write-own-save-is-a-conflict', why: 'A change notice that overlaps our own autosave must not be shown as an external conflict', tests: ['write-notes'], grep: '自分の保存を「競合」', edits: [
+    ['public/write.js', '        if (note.hash === base) break;\n        latest = null;\n', '        break;\n'],
+    ['public/write.js', '        await queue;\n        if (current !== note || pendingSelection&&pendingSelection.noteId!==note.noteId) return;\n        const base', '        const base'],
+    ['public/write.js', '        latest = await api(`/api/write/note?${noteQuery(note)}`);\n        await queue;\n', '        latest = await api(`/api/write/note?${noteQuery(note)}`);\n'],
+  ] },
+  { name: 'emptied-note-vanishes', why: 'A note whose text was cleared still exists as a file, so it must stay in the list', unit: ['test/notes.test.js'], grep: 'an emptied UUID note stays', edits: [
+    ['lib/notes.js', "!text.trim() && !noteId.includes('--')", '!text.trim()'],
+  ] },
+  { name: 'reminder-own-style-ignored', why: 'An item with its own reminder style must use it instead of the Set default', tests: ['reminder-styles'], grep: '項目ごとの印', edits: [
+    ['public/app.js', 'onDone, style: own.style }', 'onDone }'],
+  ] },
+  { name: 'reminder-off-still-shows', why: 'An item marked 🔔 off must stay silent', tests: ['reminder-styles'], grep: '「知らせない」の項目は', edits: [
+    ['public/app.js', "lead < -5 || own.style === 'off') continue;", 'lead < -5) continue;'],
+  ] },
+  { name: 'assistant-error-ends-the-run', why: 'A correctable argument error must go back to the model with its reason, not end the request', unit: ['test/assistant.test.js'], grep: 'v2 a correctable error', edits: [
+    ['lib/assistant.js', 'catch(e){if(!recoverable(e))throw e;failure=failureOf(e);}', 'catch(e){throw e;}'],
+  ] },
+  { name: 'assistant-deletes-without-confirming', why: 'delete_routine may only ask: the receipt must say pending, never a finished deletion', unit: ['test/assistant.test.js'], grep: 'v3 app_settings and delete_routine', edits: [
+    ['lib/assistant.js', "return {changed:false,action:'pending',created:{id:args.id,text:current.text}", "return {changed:true,action:'deleted',created:{id:args.id,text:current.text}"],
+  ] },
   { name: 'write-sheet-follows-the-list-height', why: 'A long note list must not make the note sheet tall (the grid stretched it to the list column)', unit: ['test/write-do.test.js'], grep: 'note sheet never stretches', edits: [
     ['public/pages.css', ".write-sheet {padding:var(--s-5);min-width:0;align-self:start;}", ".write-sheet {padding:var(--s-5);min-width:0;}"],
   ] },
@@ -48,8 +120,11 @@ const MUTANTS = [
   { name: 's2-ready-revives-output', why: 'A false readiness event cannot be undone by a later ready event', tests: ['ai-context'], grep: 'false readiness without a new generation', edits: [
     ['public/write.js', '  if(aiReady&&!payload?.aiReady)invalidateAiContext();\n', ''],
   ] },
+  { name: 's2-old-organize-dispatched', why: 'An Organize waiting on its settings read must not be sent after the model changed', tests: ['ai-context'], grep: 'S2 delayed settings snapshot', edits: [
+    ['public/write.js', '&&intent.aiContextEpoch===aiContextEpoch&&intent.aiGeneration===aiGeneration&&!isStale()', '&&!isStale()'],
+  ] },
   { name: 's2-model-focus-invisible', why: 'The actual model composite needs a forced-colors keyboard indicator', tests: ['repair-accessibility'], grep: 'actual model input', edits: [
-    ['public/pages.css', 'outline:2px solid Highlight!important;outline-offset:2px;box-shadow:none!important;', 'outline:0!important;box-shadow:none!important;'],
+    ['public/pages.css', '.ai-identity .model-entry:focus-within{outline:2px solid Highlight!important;outline-offset:2px;box-shadow:none!important;', '.ai-identity .model-entry:focus-within{outline:0!important;box-shadow:none!important;'],
   ] },
   { name: 's2-plaintext-cursor-missing', why: 'Plaintext-only and inherited editable targets need the custom caret', tests: ['repair-accessibility'], grep: 'actual plaintext-only', edits: [
     ['public/ui.js', "text=event.target.closest?.('input,textarea')||event.target.isContentEditable", "text=event.target.closest?.('input,textarea,[contenteditable=\"true\"]')"],
@@ -73,17 +148,17 @@ const MUTANTS = [
     ['public/write.js', "warnings.includes('truncated');", 'false;'],
   ] },
   { name: 'late-organize-conflicts-new-note', why: 'A late proposal for note A must not mark newly selected note B as conflicted', tests: ['pages'], edits: [
-    ['public/write.js', "if (current !== note) return;\n    if (dirty || note.hash !== base", "if (current !== note) return conflict();\n    if (dirty || note.hash !== base"],
+    ['public/write.js', "if (!sameOrganizeIntent(intent)) return;\n  if (dirty || note.hash !== base", "if (!sameOrganizeIntent(intent)) return conflict();\n  if (dirty || note.hash !== base"],
   ] },
   { name: 'organize-ignores-pending-note-intent', why: 'A selection intent must invalidate every late settings, consent and proposal continuation before the new note GET resolves', tests: ['organize-intent'], edits: [
     ['public/write.js', "intent.ticket===epoch&&current===intent.note&&!pendingSelection&&", 'current===intent.note&&'],
   ] },
   { name: 'sse-cancels-pending-note-selection', why: 'An SSE refresh of A must yield to an already-started user selection of B', tests: ['pages'], edits: [
     ['public/write.js', "      if(pendingSelection&&pendingSelection.noteId!==note.noteId)return;\n", ''],
-    ['public/write.js', " || pendingSelection&&pendingSelection.noteId!==note.noteId", ''],
+    ['public/write.js', " || pendingSelection&&pendingSelection.noteId!==note.noteId", '', 2],
   ] },
   { name: 'focus-restores-accent-border', why: 'Editable focus must use the soft halo without changing the normal border line', tests: ['ui-polish'], edits: [
-    ['public/pages.css', '.model-entry:focus-within {box-shadow:0 0 0 2px', '.model-entry:focus-within {border-color:var(--focus);box-shadow:0 0 0 2px'],
+    ['public/pages.css', '.model-entry:focus-within {box-shadow:0 0 0 3px', '.model-entry:focus-within {border-color:var(--focus);box-shadow:0 0 0 3px', 2],
   ] },
   { name: 'empty-native-title-survives', why: 'Even an empty dynamic title attribute must be removed and stale tooltip text cleared', tests: ['ui-polish'], edits: [
     ['public/ui.js', "if(!el.hasAttribute?.('title'))return;", "if(!el.getAttribute?.('title'))return;"],
@@ -99,7 +174,7 @@ const MUTANTS = [
     ['public/ui.js', "new MutationObserver(()=>{if(!cursor.isConnected){document.body.append(cursor);deactivate();}}).observe(document.body,{childList:true,subtree:true});", ''],
   ] },
   { name: 'model-picker-removed', why: 'Model suggestions must be clickable without replacing manual input', tests: ['pages'], edits: [
-    ['public/settings.js', 'data-testid="ai-model-picker"', 'data-testid="ai-model-picker-removed"'],
+    ['public/settings.js', 'data-testid="ai-model-picker" aria-label', 'hidden data-testid="ai-model-picker" aria-label'],
   ] },
   { name: 'editor-autogrows-again', why: 'Write editor must keep a viewport-responsive fixed height and internal scroll', tests: ['pages'], edits: [
     ['public/pages.css', 'height:clamp(320px,58dvh,720px);min-height:0;overflow:auto;', 'height:auto;min-height:55vh;overflow:visible;'],
@@ -132,7 +207,7 @@ const MUTANTS = [
     ['public/app.js', "const assistantCapable=runtime.capabilities?.assistant===true;", 'const assistantCapable=true;'],
   ] },
   { name: 'assistant-retry-new-id', why: 'A network retry must reuse the same idempotency request ID', tests: ['pages'], edits: [
-    ['public/app.js', "const request=assistantAttempt?.message===message?assistantAttempt:{message,id:crypto.randomUUID()};", 'const request={message,id:crypto.randomUUID()};'],
+    ['public/app.js', "retry=assistantAttempt?.message===message,", 'retry=false,'],
   ] },
   { name: 'swatches-wrap', why: 'Each swatch group must remain one horizontally scrollable row', tests: ['pages-mobile'], edits: [
     ['public/pages.css', 'flex-wrap:nowrap;', 'flex-wrap:wrap;'],
@@ -143,8 +218,8 @@ const MUTANTS = [
   { name: 'item-dialog-one-column-desktop', why: 'Desktop item dialog needs form and memo columns', tests: ['dialogs'], edits: [
     ['public/styles.css', '.item-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);', '.item-grid {display:grid;grid-template-columns:1fr;'],
   ] },
-  { name: 'ai-form-two-columns', why: 'Provider, model, effort and URL must share the first row', tests: ['pages'], edits: [
-    ['public/pages.css', 'grid-template-columns:minmax(160px,.9fr) minmax(190px,1.15fr) minmax(120px,.65fr) minmax(210px,1.3fr);', 'grid-template-columns:repeat(2,minmax(0,1fr));'],
+  { name: 'ai-form-two-columns', why: 'Model, effort and URL must share one row', tests: ['pages'], edits: [
+    ['public/pages.css', '.ai-config-grid {display:flex;flex-wrap:wrap;', '.ai-config-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));'],
   ] },
   { name: 'catalog-provider-identity-ignored', why: 'A model catalog response from another provider must never populate the current picker', tests: ['pages'], edits: [
     ['public/settings.js', 'if(d.provider!==p){', 'if(false){'],
@@ -153,7 +228,7 @@ const MUTANTS = [
     ['public/markdown.js', 'if(header&&separator&&header.length===separator.length&&align.every(Boolean)){', 'if(false){'],
   ] },
   { name: 'write-delete-without-base', why: 'Deleting a note must carry its exact current base hash and conflict instead of overwriting newer content', tests: ['pages'], edits: [
-    ['public/write.js', "api('/api/write/delete',{date:note.date,base})", "api('/api/write/delete',{date:note.date,base:''})"],
+    ['public/write.js', "api('/api/write/delete',{...identityOf(note),base})", "api('/api/write/delete',{...identityOf(note),base:''})"],
   ] },
   { name: 'uncheck-without-animation', why: 'Unchecking must animate the strike from 100% to 0%', tests: ['strike'], edits: [
     ['public/app.js', "${animate?.id === x.id && !animate.done ? ' is-unchecking' : ''}", ''],
@@ -162,13 +237,22 @@ const MUTANTS = [
     ['public/write.js', 'pointerWired = true;\n    for (const type', 'for (const type'],
   ] },
   { name: 'ai-readiness-published-after-unblock', why: 'A superseded AI save must record false readiness before removing its blocker', tests: ['pages'], edits: [
-    ['public/settings.js', 'lastSaveOk=true;readiness(d);if(clear&&aiDrafts.get(clear)===generation)draft(clear,false);', 'lastSaveOk=true;if(clear&&aiDrafts.get(clear)===generation)draft(clear,false);readiness(d);'],
+    ['public/settings.js', 'lastSaveOk=true;readiness(d);if(keyTicket', 'lastSaveOk=true;if(clear&&aiDrafts.get(clear)===generation)draft(clear,false);readiness(d);if(keyTicket'],
   ] },
-  { name: 'key-save-clears-new-draft', why: 'An old key-save response must not erase a newer key draft', tests: ['pages'], edits: [
-    ['public/settings.js', "if(aiDrafts.get('key')===generation&&key.value===value){key.value='';draft('key',false);}", "key.value='';draft('key',false);"],
+  { name: 'key-save-clears-new-draft', why: 'An old key-save response must not erase a newer key draft', tests: ['ui-notices-key'], grep: 'provider별 hasKey만', edits: [
+    ['public/settings.js', "if(aiDrafts.get('key')===generation&&key.value===value){", '{'],
   ] },
   { name: 'auth-account-keeps-old-proof', why: 'Selecting a different subscription account must block the prior Test proof immediately', tests: ['pages'], edits: [
     ['public/settings.js', "connectionChanged();draft('authAccount');authBusy=true;", "connectionChanged();authBusy=true;", 2],
+  ] },
+  { name: 'hero-button-jumps', why: 'The AI button must glide, not jump, between its empty and non-empty places', tests: ['progress'], grep: '1 件目で左へ', edits: [
+    ['public/app.js', "  glideHero(before);\n", ""],
+  ] },
+  { name: 'hero-glide-restarts-on-echo', why: 'A re-render during the glide (SSE echo of our own write) must not cut it short', tests: ['progress'], grep: '動いている途中で', edits: [
+    ['public/app.js', "if(!switched&&!old.frames)continue;", "if(!switched)continue;"],
+  ] },
+  { name: 'claude-plan-signin-returns', why: 'Anthropic does not allow third-party apps to use a Claude plan sign-in, so no such choice may be shown', tests: ['pages'], grep: 'Claude 구독자', edits: [
+    ['public/settings.js', "if(!subscriptionCapable||p!=='openai'){applyAuthMode(p);return;}", "if(!subscriptionCapable||!['openai','anthropic'].includes(p)){applyAuthMode(p);return;}"],
   ] },
   { name: 'folder-choose-without-root', why: 'Every folder-changing POST must carry the boot root identity', tests: ['runtime'], edits: [
     ['public/api.js', "const rootless = new Set(['/api/status']);", "const rootless = new Set(['/api/status', '/api/folder/choose']);"],
@@ -189,7 +273,7 @@ const MUTANTS = [
     ['public/api.js', '!!lastAiPayload.aiReady && aiBlocks.size === 0', '!!lastAiPayload.aiReady'],
   ] },
   {"name":"new-markdown-raw-html","why":"Write preview must not interpret raw note HTML","tests":["pages"],"edits":[["public/markdown.js","const esc = (value) => String(value).replace(/[&<>\"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '\"':'&quot;', \"'\":'&#39;' })[char]);","const esc = value => String(value);"]]},
-  {"name":"new-ai-autosaves-proposal","why":"AI output is a proposal until explicit Apply","tests":["pages"],"edits":[["public/write.js","proposal = { text: data.text, original: text, hash: base };","await api('/api/write/save', { date: note.date, text: data.text, base }); proposal = { text: data.text, original: text, hash: base };"]]},
+  {"name":"new-ai-autosaves-proposal","why":"AI output is a proposal until explicit Apply","tests":["pages"],"edits":[["public/write.js","proposal = { text: data.text, original: text, hash: base,","await api('/api/write/save', { ...identityOf(note), text: data.text, base }); proposal = { text: data.text, original: text, hash: base,"]]},
   { name: 'write-defaults-to-edit', why: 'Write must open in Read mode and expose only Edit plus AI', tests: ['pages'], edits: [
     ['public/write.js', "setMode(preserveMode ? previousMode : 'read');", "setMode(preserveMode ? previousMode : 'edit');"],
   ] },
@@ -204,14 +288,14 @@ const MUTANTS = [
     ['public/markdown.js', ".replace(/(?<!~)~~(?!~)(\\S(?:[\\s\\S]*?\\S)?)(?<!~)~~(?!~)/g,'<del>$1</del>')", ".replace(/--(\\S(?:[\\s\\S]*?\\S)?)--/g,'<del>$1</del>')"],
   ] },
   { name: 'write-save-omits-note-id', why: 'Same-date notes must save against the selected noteId rather than the legacy date file', tests: ['pages'], edits: [
-    ['public/write.js', "{ ...identityOf(note), text, base: note.hash, snapshot }", "{ date: note.date, text, base: note.hash, snapshot }"],
+    ['public/write.js', "{ ...identityOf(note), text, base: note.hash, snapshot,", "{ date: note.date, text, base: note.hash, snapshot,"],
   ] },
   { name: 'write-search-stops-on-empty-page', why: 'Search must follow a cursor even when a bounded scan page has no matches', tests: ['pages'], edits: [
     ['public/write.js', '}while(!notes.length&&cursor);', '}while(false);'],
   ] },
   { name: 'write-create-late-response-overrides-newer-note', why: 'A delayed Create response must not replace the note, draft, search or route chosen meanwhile', tests: ['pages'], edits: [
     ['public/write.js', 'if(!sameIntent()){await rail();return;}', 'if(false){await rail();return;}'],
-    ['public/write.js', "if(ticket!==epoch||current!==note||railQuery||location.hash!==route)return;", 'if(false)return;'],
+    ['public/write.js', "if(ticket!==epoch||current!==note||railQuery||location.hash!==route||titleDraft!==title||bodyDraft!==body||mode!==startMode||note?.hash!==hash)return;", 'if(false)return;'],
   ] },
   { name: 'write-create-duplicates-inflight', why: 'Repeated Add clicks while Create is pending must produce one note', tests: ['pages'], edits: [
     ['public/write.js', 'if(deletePending||creating)return;creating=true;', 'if(deletePending)return;'],
@@ -241,7 +325,7 @@ const MUTANTS = [
     ['public/write.js', "return out.replace(/\\r\\n/g, '\\n');", "return editor().innerText.replace(/\\r\\n/g, '\\n');"],
   ] },
   { name: 'mobile-swatch-scrollbar-visible', why: 'Palette strips stay scrollable without exposing a persistent browser scrollbar', tests: ['pages-mobile'], edits: [
-    ['public/pages.css', 'scrollbar-width:none;', 'scrollbar-width:auto;'],
+    ['public/pages.css', 'overscroll-behavior-inline:contain;scrollbar-width:none;', 'overscroll-behavior-inline:contain;scrollbar-width:auto;'],
   ] },
   { name: 'today-action-removed', why: 'Inbox and Upcoming rows need a reversible Today action', tests: ['flows'], edits: [
     ['public/app.js', "${!routine && !x.done && today ? btn('today', t('act.today'), 'calendar') : ''}", ''],
@@ -269,7 +353,7 @@ const MUTANTS = [
     ['public/app.js', 'if (pressed()) return void (repaint = true);', ''],
   ] },
   { name: 'task-end-only-blocked', why: 'タスクでも終了時刻だけでは保存できなくなる (締切の時刻だけを付けられない)', tests: ['end-time'], edits: [
-    ['public/dialogs.js', 'if (te && !ts && routine) return', 'if (te && !ts) return'],
+    ['public/dialogs.js', "    if (ts && te && te <= ts && !(start", "    if (te && !ts) return showErr(t('err.timeOrder'));\n    if (ts && te && te <= ts && !(start"],
   ] },
   { name: 'end-only-not-parsed-by-server', why: '〜12:00 が時刻として読まれず、Day line に出ない', tests: ['end-time'], edits: [
     ['lib/vault.js', "  if (m[5]) return { start: null, end: hm(m[5], m[6]) };\n", ''],
@@ -323,7 +407,7 @@ const MUTANTS = [
     ['server.js', "if (!HOSTS.has(req.headers.host)) return send(res, 403, { error: 'bad host' });", ''],
   ] },
   { name: 'no-origin-check', why: '他サイトのページから書き込める (CSRF)', tests: ['security'], edits: [
-    ['server.js', "if (origin !== `http://${req.headers.host}` || !/^application\\/json(?:\\s*;|$)/i.test(String(req.headers['content-type']))) {", 'if (false) {'],
+    ['server.js', "if (req.headers.origin !== `http://${req.headers.host}` || !/^application\\/json(?:\\s*;|$)/i.test(String(req.headers['content-type']))) return send(res, 403, { error: 'bad origin' });", ''],
   ] },
   { name: 'vault-path-escape', why: 'API 経由で vault の外のファイルを読み書きできる', tests: ['security'], edits: [
     ['lib/vault.js', 'if (!p.startsWith(base + path.sep) || !p.endsWith', 'if (!p.endsWith'],
@@ -336,7 +420,7 @@ const MUTANTS = [
   ] },
 ];
 
-const selected = MUTANTS.filter((m) => !only || m.name.includes(only));
+const selected = MUTANTS.filter((m) => !only || only.some((part) => m.name.includes(part)));
 if (!selected.length) throw new Error(`該当する変異がありません: ${only}`);
 
 const copyProject = () => {
@@ -345,14 +429,15 @@ const copyProject = () => {
   fs.symlinkSync(path.join(APP, 'test/playwright/node_modules'), path.join(tmp, 'test/playwright/node_modules'));
   return tmp;
 };
-const playwright = (tmp, tests, grep) => {
-  const r = spawnSync(process.execPath, [path.join(tmp, 'test/playwright/node_modules/playwright/cli.js'), 'test', '--project=chromium', '--workers=2', '--reporter=line', ...(grep ? ['--grep', grep] : []), ...tests.map((t) => `tests/${t}.spec.js`)], { cwd: path.join(tmp, 'test/playwright'), encoding: 'utf8', env: { ...process.env, CI: '' } });
+// stopEarly: 変異は 1 件でも赤くなれば「検出できた」と決まるので、そこで止める (土台の確認は最後まで走らせる)
+const playwright = (tmp, tests, grep, stopEarly = false) => {
+  const r = spawnSync(process.execPath, [path.join(tmp, 'test/playwright/node_modules/playwright/cli.js'), 'test', '--project=chromium', '--project=mobile-chrome', '--workers=2', '--reporter=line', ...(stopEarly ? ['--max-failures=1'] : []), ...(grep ? ['--grep', grep] : []), ...tests.map((t) => `tests/${t}.spec.js`)], { cwd: path.join(tmp, 'test/playwright'), encoding: 'utf8', env: { ...process.env, CI: '' } });
   const out = `${r.stdout}${r.stderr}`;
   return { failed: Number((out.match(/(\d+) failed/) ?? [])[1] ?? 0), passed: Number((out.match(/(\d+) passed/) ?? [])[1] ?? 0), out };
 };
 
-const runMutantTests = (tmp, mutant) => {
-  if (!mutant.unit) return playwright(tmp, mutant.tests, mutant.grep);
+const runMutantTests = (tmp, mutant, stopEarly = false) => {
+  if (!mutant.unit) return playwright(tmp, mutant.tests, mutant.grep, stopEarly);
   const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-name-pattern='+mutant.grep, ...mutant.unit], { cwd: tmp, encoding: 'utf8' });
   const out = `${r.stdout}${r.stderr}`;
   return { failed: Number((out.match(/(?:fail |# fail )(\d+)/) ?? [])[1] ?? 0), passed: Number((out.match(/(?:pass |# pass )(\d+)/) ?? [])[1] ?? 0), out };
@@ -383,7 +468,7 @@ function evaluate(m) {
       if (found !== count) return { m, verdict: 'INVALID', note: `${file}: 「${find.slice(0, 50)}」が ${found} 件 (期待 ${count})` };
       fs.writeFileSync(p, src.split(find).join(replace));
     }
-    const r = runMutantTests(tmp, m);
+    const r = runMutantTests(tmp, m, true);
     return { m, verdict: r.failed > 0 ? 'KILLED' : r.passed > 0 ? 'SURVIVED' : 'ERROR', note: `${r.failed} failed / ${r.passed} passed`, out: r.failed || r.passed ? '' : r.out.slice(-400) };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

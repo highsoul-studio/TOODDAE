@@ -308,7 +308,7 @@ export async function organize({ text, date, settings, key, fetchImpl, timeoutMs
   const model = ai.models[provider];
   const { system, user } = buildPrompt({ text, date, additionalInstructions });
   const t0 = Date.now();
-  const r = await completeImpl({ provider, model, baseUrl: ai.baseUrls[provider], key, system, user, effort: ai.efforts?.[provider], maxTokens: Math.min(16000, Math.max(2048, chars * 2)), fetchImpl, timeoutMs });
+  const r = await completeImpl({ provider, model, baseUrl: ai.baseUrls[provider], key, system, user, effort: ai.efforts?.[provider], maxTokens: Math.min(16000, Math.max(2048, chars * 2)) + (effortLevels(provider, model).length ? 8192 : 0), fetchImpl, timeoutMs });
   const out = unfence(r.text);
   if (!out) throw new AiError('empty');
   const warnings = [];
@@ -393,6 +393,8 @@ export async function listModels({ settings, key, saved = true, manual = false, 
 }
 
 // Native tools の一往復。opaque reasoning/signature は continuation にだけ残し、UI に返さない。
+// 出力上限は思考の分も含む: 4096 では推論つきのモデルが呼び出しを書き終える前に切れ、依頼ごと失敗していた。
+export const TOOL_TURN_TOKENS = 16000;
 export async function nativeAssistantTurn({ settings, key, system, user, tools, continuation, signal, fetchImpl = fetch }) {
   const ai = settings.ai, provider = ai.provider, model = ai.models[provider];
   if (!['openai', 'anthropic', 'deepseek', 'gemini'].includes(provider)) throw new AiError('unsupported-provider');
@@ -408,22 +410,22 @@ export async function nativeAssistantTurn({ settings, key, system, user, tools, 
     history ??= [{ role: 'user', content: user }];
     history.push(...outputs.map(o => ({ type: 'function_call_output', call_id: o.id, output: JSON.stringify(o.result) })));
     url = `${base}/responses`; headers = { authorization: `Bearer ${key}` };
-    body = { model, store: false, instructions: system, input: history, tools: tools.map(t => ({ type: 'function', ...t, strict: true })), parallel_tool_calls: false, max_output_tokens: 4096, include: ['reasoning.encrypted_content'], ...(effort ? { reasoning: { effort } } : {}) };
+    body = { model, store: false, instructions: system, input: history, tools: tools.map(t => ({ type: 'function', ...t, strict: true })), max_output_tokens: TOOL_TURN_TOKENS, include: ['reasoning.encrypted_content'], ...(effort ? { reasoning: { effort } } : {}) };
   } else if (provider === 'anthropic') {
     history ??= [{ role: 'user', content: user }];
     if (outputs.length) history.push({ role: 'user', content: outputs.map(o => ({ type: 'tool_result', tool_use_id: o.id, content: JSON.stringify(o.result) })) });
     url = `${base}/v1/messages`; headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
-    body = withEffort({ model, max_tokens: 4096, system, messages: history, tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })) }, provider, effort);
+    body = withEffort({ model, max_tokens: TOOL_TURN_TOKENS, system, messages: history, tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })) }, provider, effort);
   } else if (provider === 'deepseek') {
     history ??= [{ role: 'system', content: system }, { role: 'user', content: user }];
     history.push(...outputs.map(o => ({ role: 'tool', tool_call_id: o.id, content: JSON.stringify(o.result) })));
     url = `${base}/chat/completions`; headers = { authorization: `Bearer ${key}` };
-    body = withEffort({ model, messages: history, max_tokens: 4096, tools: tools.map(t => ({ type: 'function', function: t })) }, provider, effort);
+    body = withEffort({ model, messages: history, max_tokens: 8192, tools: tools.map(t => ({ type: 'function', function: t })) }, provider, effort);
   } else {
     history ??= [{ role: 'user', parts: [{ text: user }] }];
     if (outputs.length) history.push({ role: 'user', parts: outputs.map(o => ({ functionResponse: { name: o.name, response: o.result, ...(history.at(-1)?.parts?.some(p => p.functionCall?.id === o.id) ? { id: o.id } : {}) } })) });
     url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`; headers = { 'x-goog-api-key': key };
-    body = withEffort({ systemInstruction: { parts: [{ text: system }] }, contents: history, generationConfig: { maxOutputTokens: 4096 }, tools: [{ functionDeclarations: tools.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }] }, provider, effort);
+    body = withEffort({ systemInstruction: { parts: [{ text: system }] }, contents: history, generationConfig: { maxOutputTokens: TOOL_TURN_TOKENS }, tools: [{ functionDeclarations: tools.map(t => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }] }, provider, effort);
   }
   const encoded = JSON.stringify(body);
   if (Buffer.byteLength(encoded) > 1000000) throw new AiError('too-large');
@@ -431,7 +433,7 @@ export async function nativeAssistantTurn({ settings, key, system, user, tools, 
   try {
     const response = await fetchImpl(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: encoded, signal: signal || AbortSignal.timeout(90000), redirect: 'error' });
     const raw = await boundedText(response, 512000);
-    if (!response.ok) throw new AiError(codeOf(response.status));
+    if (!response.ok) throw new AiError(codeOf(response.status), codeOf(response.status), response.status);
     data = JSON.parse(raw);
   } catch (e) {
     if (e instanceof AiError) throw e;
@@ -440,24 +442,24 @@ export async function nativeAssistantTurn({ settings, key, system, user, tools, 
   }
   let calls, message;
   if (provider === 'openai') {
-    if (data.status !== 'completed' || !Array.isArray(data.output)) throw new AiError('incomplete');
+    if (data.status !== 'completed' || !Array.isArray(data.output)) throw new AiError(data.incomplete_details?.reason === 'max_output_tokens' ? 'truncated' : 'incomplete');
     calls = data.output.filter(o => o.type === 'function_call').map(o => ({ id: o.call_id, name: o.name, args: o.arguments }));
     message = data.output.filter(o => o.type === 'message').flatMap(o => o.content || []).filter(p => p.type === 'output_text').map(p => p.text).join('\n');
     history.push(...data.output);
   } else if (provider === 'anthropic') {
-    if (!Array.isArray(data.content) || !['end_turn', 'tool_use', 'stop_sequence'].includes(data.stop_reason)) throw new AiError('incomplete');
+    if (!Array.isArray(data.content) || !['end_turn', 'tool_use', 'stop_sequence'].includes(data.stop_reason)) throw new AiError(data.stop_reason === 'max_tokens' ? 'truncated' : data.stop_reason === 'refusal' ? 'blocked' : 'incomplete');
     calls = data.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, args: b.input }));
     message = data.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
     history.push({ role: 'assistant', content: data.content });
   } else if (provider === 'deepseek') {
     const choice = data.choices?.[0], msg = choice?.message;
-    if (!msg || !['stop', 'tool_calls'].includes(choice.finish_reason)) throw new AiError('incomplete');
+    if (!msg || !['stop', 'tool_calls'].includes(choice.finish_reason)) throw new AiError(choice?.finish_reason === 'length' ? 'truncated' : 'incomplete');
     calls = (msg.tool_calls || []).map(c => ({ id: c.id, name: c.function?.name, args: c.function?.arguments }));
     message = typeof msg.content === 'string' ? msg.content : '';
     history.push({ ...msg, role: 'assistant' });
   } else {
     const candidate = data.candidates?.[0], content = candidate?.content;
-    if (!Array.isArray(content?.parts) || candidate.finishReason !== 'STOP') throw new AiError('incomplete');
+    if (!Array.isArray(content?.parts) || candidate.finishReason !== 'STOP') throw new AiError(candidate?.finishReason === 'MAX_TOKENS' ? 'truncated' : ['SAFETY', 'PROHIBITED_CONTENT'].includes(candidate?.finishReason) ? 'blocked' : 'incomplete');
     calls = content.parts.filter(p => p.functionCall).map((p, i) => ({ id: p.functionCall.id || `gemini-${history.length}-${i}`, name: p.functionCall.name, args: p.functionCall.args }));
     message = content.parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('\n');
     history.push({ ...content, role: 'model' });

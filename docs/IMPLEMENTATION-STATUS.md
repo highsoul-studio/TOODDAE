@@ -7,6 +7,7 @@ This source snapshot contains the local TOODDAE application. The application dir
 - **Do:** Tasks, recurring routines, sections, inbox and upcoming work, timed items on the Day line, completion history, and an 84-day activity view. Existing Markdown files remain the data source.
 - **Write:** Daily Markdown editing, autosave, title editing, rendered previews including tables, private recovery snapshots, conflict detection, and reversible note deletion. Undo checks the current file state before restoring archived content.
 - **Set:** Korean, Japanese, English and Chinese interfaces; appearance settings; provider, model and effort selection; connection testing; and explicit AI consent.
+- **Reminders and tour:** Reminders shown inside the app in three styles, set for everything or per item, and a first-run tour. See the [1.1 specification](V1.1-SPEC.md).
 - **Local folders:** A fresh default folder and welcome note, a macOS folder picker, remembered folder selection, and opening the current folder in Finder. Root identity guards prevent stale browser operations or Undo actions from crossing into another connected folder. Folder classification is a hint, not proof of cloud synchronization.
 - **Local launch:** An optional macOS `.app` launcher starts or reuses the matching background server and opens the browser. It uses the installed Node.js and recorded source paths; it does not bundle Node.js or install a login service.
 
@@ -18,11 +19,23 @@ AI actions require a configured connection, effective consent, and a successful 
 
 **Write Organize** sends the selected note only after explicit submission. One request includes guidance for engineering, numeric comparisons, meetings, actions, learning, journals and ideas. Optional additional instructions can request an output language or title rewording; factual, numeric and code integrity rules remain. The result is a proposal and is saved only when Apply is chosen. Prompt and protocol tests establish construction and control flow, not measured model-output quality.
 
-**Do AI** has eight bounded tools for task/routine/section creation, task/routine editing, item lookup, task movement and section ordering. It has no arbitrary shell, file, delete, credential or runtime-management tools. Arguments, active permissions, targets and file versions are validated before mutation; receipts distinguish real changes, duplicates, no-ops and partial failures. See [AI tools and skills](AI-TOOLS-AND-SKILLS.md) for the executable contracts and limits.
+**Do AI** has fifteen bounded tools: create, edit, move, complete and cancel items, manage sections, look items up, change app settings, and organize Write notes into sections. Deleting a routine only opens the confirmation for the user. It has no arbitrary shell, file, note-text, credential or runtime-management tools. Arguments, active permissions, targets and file versions are validated before mutation; receipts distinguish real changes, duplicates, no-ops and partial failures. See [AI tools and skills](AI-TOOLS-AND-SKILLS.md) for the executable contracts and limits.
 
-Optional ChatGPT sign-in and Claude Code subscription adapters are included. Their availability depends on supported account and local-runtime conditions. Authentication, credential refresh, callback validation, tool protocols and failure paths were tested with synthetic credentials and mocked providers. This does not establish eligibility or successful operation with a real subscription account. API keys and subscription credentials stay in the private machine settings area outside the notes folder.
+An optional ChatGPT sign-in adapter is included. Its availability depends on the account. The Claude Code subscription adapter of 1.0.1 was removed in 1.1, because Anthropic's terms do not let third-party apps use Claude plan sign-in; Anthropic connects with an API key. Authentication, credential refresh, callback validation, tool protocols and failure paths were tested with synthetic credentials and mocked providers. This does not establish eligibility or successful operation with a real subscription account. API keys and subscription credentials stay in the private machine settings area outside the notes folder.
 
-## Verification snapshot
+## Verification snapshot (1.1, 2026-12-19)
+
+| Check | Result | Boundary |
+|---|---|---|
+| Unit and local HTTP suite | **249/249 passed** | Synthetic folders and credentials, mocked AI |
+| Full Chromium desktop and mobile Chrome run | **391/391 passed** | One complete run with 2 workers after the last code change; an earlier run was 386/387 (the "8 tabs" test below); mobile is viewport emulation, not a physical phone |
+| Timing-sensitive reminder tests repeated | **60/60 passed** | Two tests, 30 times each |
+| Mutation proof | **all that were run detected** | Every mutant added for 1.1 and the ones it re-anchored; the rest of the 133 were only checked to still match the source |
+| Test lint | 7 findings | All older than 1.1 (`shortcuts-calendar`, `topbar`) |
+
+Not verified for 1.1: live AI models (every assistant test uses a mock provider), Firefox and WebKit, physical phones, native Windows and Linux. `live-sync.spec.js` "8 tabs" can fail on a busy machine: at a load average near 100 it failed 2 of 20 runs, with most of the eight tabs not yet past their first paint after 20 s, and it failed 5/5 on the untouched 1.0.1 source under load as well. The server's notice arrived on time in every measured run. Known limit, unchanged since 1.0.1: one tab owns the event stream and passes notices on, so the front tab can update late while that tab is starved in the background. Run the suite with `--workers=2` on a quiet machine.
+
+## Verification snapshot (1.0)
 
 | Check | Recorded result | Scope |
 | --- | --- | --- |
@@ -71,7 +84,7 @@ The Lead's repeated Chromium desktop/mobile run executed 486 cases: 484 passed a
 
 The reviewed production files were applied to the existing local runtime. The restart retained the app, private runtime home and selected notes folder; root identity rotated as designed. A post-cutover read-only browser pilot at 1280px and 390px covered Do/Write/Set, blocked browser writes and external requests, and confirmed 14 Markdown file hashes unchanged during the pilot. This is not a claim of full CommonMark conformance, native IME, physical touch, other browser engines or live provider validation.
 
-See [Settings review](SETTINGS-REVIEW.md) for the requested settings assessment.
+See [Settings review](history/SETTINGS-REVIEW.md) for the requested settings assessment.
 
 ## AI and UI audit source checkpoint (2026-10-07)
 
@@ -83,4 +96,4 @@ The source also includes shared soft focus shadows, semantic gold AI actions, pa
 
 Recorded validation includes final sequential unit/HTTP **199/199 PASS**, independent Sol source closure, backend mutation proof, frontend boundary repetitions and the repaired Round 1 full Chromium desktop/mobile run **524/524 PASS**. The final source's complete browser repetition is a separate pending Lead check; interrupted executions are not full passes. A Node 26 test-runner native assertion during earlier concurrent execution is retained separately from the successful sequential results.
 
-This S checkpoint is local source on `codex/ai-tools-ui`; it has not replaced the active R runtime or been pushed to main. Required L4/R1 independent Astra review remains outstanding because the current agent tool rejected the reviewer connection with `agent thread limit reached`. Source/test preparation does not waive that review requirement. Actual paid inference, subscription eligibility, physical phones, native IME and other browser engines have not been verified.
+The source of this checkpoint is contained in the 1.0.1 commit. The independent L4/R1 review that was outstanding at the time has no recorded result in this repository. Actual paid inference, subscription eligibility, physical phones, native IME and other browser engines have not been verified.

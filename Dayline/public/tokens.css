@@ -108,8 +108,6 @@
   --p-900: #2b2155;
   --p-950: #181232;
 
-  --edit: oklch(from var(--accent) l c calc(h + 180)); /* アクセントの補色（編集ボタン） */
-  --on-edit: oklch(from var(--edit) clamp(0, (0.65 - l) * 1000, 1) 0 0);
   --accent: var(--p-600);
   --accent-hover: var(--p-550);
   --accent-press: var(--p-700);

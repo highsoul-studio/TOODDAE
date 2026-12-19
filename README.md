@@ -115,6 +115,18 @@ The **Do** page brings four everyday views together:
 
 The **Day line** puts timed tasks and routines on the same daily timeline. Use a start time, a time range, or an end-only deadline such as `〜17:00 Send the proposal`.
 
+<a id="get-a-reminder-you-will-actually-see"></a>
+
+### 🔔 Get a reminder you will actually see
+
+When a timed task or routine is coming up, TOODDAE tells you **on the screen**. Choose how it appears in **Set → Reminders**: a bar at the top, a small card at the bottom right, or a window in the center. Tick the item off right there.
+
+![A reminder window in the center of the Do page with the task, its time, and Close and Done buttons.](docs/assets/readme/reminder.png)
+
+- Set one style and timing for everything, or choose a different reminder for a single task or routine.
+- Remind yourself 5, 10, 15, or 30 minutes ahead. A short chime and system notifications are optional and off until you turn them on.
+- Reminders work while a TOODDAE tab is open in your browser.
+
 <a id="watch-small-days-add-up"></a>
 
 ### 📈 Watch small days add up
@@ -132,9 +144,11 @@ Use **Write** for meeting notes, ideas, reading, and reflection. Create multiple
 ![The Write library with searchable notes on the left and a weekly plan containing headings, a list, a table, and a quotation on the right.](docs/assets/readme/write-library.png)
 
 - Give each note a title and keep the details in its body.
+- Group notes into your own sections. Your note files are not moved or changed.
 - Write with headings, lists, links, and tables.
 - Let autosave handle edits, or use **Save** to return to reading.
 - Recover earlier versions and undo supported note deletions.
+- Have an empty note ready for today every day, or turn that off in **Set → Notes**.
 
 <a id="turn-a-rough-note-into-something-you-can-use"></a>
 
@@ -146,13 +160,23 @@ Use **Write** for meeting notes, ideas, reading, and reflection. Create multiple
 
 **You stay in control.** Organize sends the selected note only after explicit submission, consent, and a successful connection test. Generating a proposal does not overwrite the original. Model output can be wrong, so review it before applying.
 
-The Do page also has a bounded natural-language assistant for supported task, routine, and section operations. It is separate from Write's note-organization flow. See [AI tools and limits](docs/AI-TOOLS-AND-SKILLS.md).
+<a id="ask-in-plain-words"></a>
+
+### 💬 Ask in plain words
+
+**Work with AI** on the Do page turns a sentence into changes in your day. Try *“Add the dentist tomorrow at 3pm, and remind me 30 minutes before.”*
+
+- Add, edit, move, complete, or cancel items, several at a time.
+- Manage sections, set reminders, switch light and dark, and group Write notes into sections.
+- Answer its question and the conversation continues. Ask *“What is left today?”* and it simply tells you.
+
+It can use only a fixed set of tools. It cannot read the text of your notes, your keys, or other files, and deleting a routine always waits for your confirmation. When you press Run, your request, your current tasks and routines (titles, dates, short memo excerpts), and section names go to the AI you selected. Note titles are looked up only when your request is about notes. This is separate from **Organize with AI** in Write, and it needs the same [AI setup](#optional-ai-setup). See [AI tools and limits](docs/AI-TOOLS-AND-SKILLS.md).
 
 <a id="make-the-workspace-feel-like-yours"></a>
 
 ### 🎨 Make the workspace feel like yours
 
-In **Set**, choose separate backgrounds and accent colors for light and dark mode. Preview your choices before switching the whole workspace. You can also set sunrise/sunset theme timing and choose an English, Korean, Japanese, or Chinese interface.
+In **Set**, choose separate backgrounds and accent colors for light and dark mode. Preview your choices before switching the whole workspace. You can also set sunrise/sunset theme timing, adjust reminders, and choose an English, Korean, Japanese, or Chinese interface.
 
 ![Color settings showing separate light and dark previews, background choices, and accent swatches.](docs/assets/readme/colors.png)
 
@@ -181,6 +205,8 @@ node scripts/start-demo.mjs
 
 Open **[http://127.0.0.1:44318](http://127.0.0.1:44318)**. This is your local app, not a hosted website. Stop it with **Ctrl+C** in the terminal.
 
+A one-minute tour opens the first time. Replay it any time from **Set → Help**.
+
 On first run, the launcher creates a notes folder at `runtime/default/` and keeps machine settings in `runtime/demo-home/`. It does not connect your existing notes or install a login service automatically. A folder you explicitly select later is remembered. Back up existing notes before connecting them.
 
 <details open>
@@ -203,6 +229,17 @@ The generated app is ad-hoc signed for local use only; it is not notarized by Ap
 
 </details>
 
+<details>
+<summary>🔄 Update from an earlier version</summary>
+
+1. Stop the running server: **Ctrl+C** in the terminal, or `lsof -ti tcp:44318 -sTCP:LISTEN | xargs kill` if you use **TOODDAE.app**.
+2. Run `git pull` in the repository folder. If you downloaded the source instead, copy the new files over the same folder and keep its `runtime/` folder: your default notes and settings are in there.
+3. Start TOODDAE again and reload the browser tab. You do not need to rebuild **TOODDAE.app** if the folder and Node.js are where they were.
+
+Your Markdown files need no conversion. See the [changelog](CHANGELOG.md) for what changed.
+
+</details>
+
 <a id="optional-ai-setup"></a>
 
 ### 🔌 Optional AI setup
@@ -211,7 +248,17 @@ The core task and writing workflow works without AI or a cloud account.
 
 For AI assistance, open **Set**, choose a provider and model, configure the connection, give consent for that destination, and run **Test AI connection**. API-key adapters support **OpenAI, Anthropic, Gemini, and DeepSeek**. Provider usage may incur charges.
 
-Optional ChatGPT sign-in and Claude Code subscription adapters are also included, but availability depends on the account and supported local runtime. Their presence does not guarantee eligibility or live-account compatibility. API keys and subscription credentials are kept outside the notes folder.
+Optional ChatGPT sign-in is also included, but availability depends on the account, and it has not been verified with a live account. API keys and sign-in credentials are kept outside the notes folder.
+
+**Have a Claude subscription?** TOODDAE does not offer Claude sign-in or accept a `claude setup-token` token, because [Anthropic does not allow it in third-party apps](https://code.claude.com/docs/en/legal-and-compliance). You have two other options:
+
+- **Max, Ultra or Team:** your plan includes [monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans). Claim them on claude.ai, create an API key in Claude Console, then choose Anthropic in **Set** and save the key.
+- **Any paid plan, including Pro:** keep TOODDAE running and use your own [Claude Code](https://code.claude.com/docs/en/overview) next to it. The included skill lets you ask for things like "add the dentist tomorrow at 3". The AI buttons inside the app do not use this route.
+
+  ```bash
+  cd Dayline
+  PORT=44318 claude
+  ```
 
 See [implementation status](docs/IMPLEMENTATION-STATUS.md) for setup boundaries and verification details.
 
@@ -229,7 +276,8 @@ Your notes folder/
 ├── Templates/          Routine definitions for future days
 ├── Write/              Notes, including multiple notes per date
 ├── Inbox.md            Tasks without a date
-└── Set/                Workspace settings
+├── Set/                Workspace settings
+└── .dayline/           App data, such as your Write sections
 ```
 
 - **Local first:** Run the app on your computer and choose the folder it uses.
@@ -256,6 +304,7 @@ npm test
 
 Playwright checks use a separate development test workspace and require their own dependencies and browsers. They are not needed to run the app.
 
+- [Changelog](CHANGELOG.md)
 - [Feature inventory](docs/FEATURE-INVENTORY.md)
 - [Implementation status and known limits](docs/IMPLEMENTATION-STATUS.md)
 - [AI tools, permissions, and boundaries](docs/AI-TOOLS-AND-SKILLS.md)

@@ -5,7 +5,7 @@
 //   node scripts/dl.mjs get <path>             GET  例: /api/state
 //   node scripts/dl.mjs post <path> '<json>'   POST 例: /api/save (Origin / JSON ヘッダは自動)
 //   node scripts/dl.mjs backup [label]         今日のノート・Templates/Daily.md・Inbox.md を <BACKUP_DIR>/<日時>/ へコピー
-// 環境変数: PORT (既定 4317) / VAULT (既定 ~/TASK-Manager)。別の vault で試すときは両方指定する。
+// 環境変数: PORT (既定 4317) / VAULT (既定 ~/TOODDAE/default)。別の vault で試すときは両方指定する。
 //          BACKUP_DIR (既定 ~/.dayline/backups。プロジェクトの外: フォルダごと配布・共有しても自分のノートが混ざらない)
 // スクリプトから使うなら: import { api, state, items, refOf, backup } from './dl.mjs'
 import fs from 'node:fs';

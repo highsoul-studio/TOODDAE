@@ -16,10 +16,17 @@ export async function signApp(app, { platform = process.platform, run = promisif
   }
   return ok;
 }
+// Homebrew の Node は版ごとのフォルダー (Cellar/node/<版>) に入り、更新すると古い版のパスが消えて .app が開かなくなる。
+// 同じ実体を指す固定のパスがあればそちらを記録する (fnm などの一時的な PATH は使わない)
+export async function stableNode(node, links = ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
+  const real = await fs.realpath(node);
+  for (const link of links) if (await fs.realpath(link).catch(() => null) === real) return link;
+  return real;
+}
 export async function packageMac({ output = path.join(path.dirname(defaults.app), 'TOODDAE.app'), ...options } = {}) {
   const config = { ...defaults, ...options };
   const { version } = JSON.parse(await fs.readFile(path.join(config.app, 'package.json'), 'utf8'));
-  config.node = await fs.realpath(config.node);
+  config.node = await stableNode(config.node);
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('Node.js 20+ required');
   const contents = path.join(output, 'Contents'), resources = path.join(contents, 'Resources'), executable = path.join(contents, 'MacOS', 'TOODDAE');
   await fs.mkdir(resources, { recursive: true }); await fs.mkdir(path.dirname(executable), { recursive: true });
